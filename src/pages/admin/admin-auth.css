@@ -1,0 +1,536 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   admin-auth.css — Premium dark-theme admin authentication pages
+   Matches MOTO DC brand aesthetic: deep black, accent green, red wordmark
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap');
+
+/* ── Reset & Base ─────────────────────────────────────────────────────────── */
+
+.admin-auth-root {
+  min-height: 100vh;
+  background: #060608;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  font-family: 'Outfit', sans-serif;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ── Animated Background Grid ─────────────────────────────────────────────── */
+
+.admin-auth-root::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(0, 200, 83, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 200, 83, 0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Animated orbs */
+.admin-auth-root::after {
+  content: '';
+  position: fixed;
+  width: 600px;
+  height: 600px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 200, 83, 0.06) 0%, transparent 70%);
+  top: -200px;
+  right: -200px;
+  pointer-events: none;
+  z-index: 0;
+  animation: admin-orb-drift 8s ease-in-out infinite alternate;
+}
+
+@keyframes admin-orb-drift {
+  0%   { transform: translate(0, 0) scale(1); opacity: 0.6; }
+  100% { transform: translate(-60px, 80px) scale(1.15); opacity: 1; }
+}
+
+.admin-auth-orb-secondary {
+  position: fixed;
+  width: 400px;
+  height: 400px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(229, 57, 53, 0.05) 0%, transparent 70%);
+  bottom: -150px;
+  left: -100px;
+  pointer-events: none;
+  z-index: 0;
+  animation: admin-orb-drift 10s ease-in-out infinite alternate-reverse;
+}
+
+/* ── Card ─────────────────────────────────────────────────────────────────── */
+
+.admin-auth-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 440px;
+  background: rgba(14, 15, 18, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(0, 200, 83, 0.06),
+    0 40px 80px rgba(0, 0, 0, 0.7),
+    0 8px 24px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(20px);
+  animation: admin-card-enter 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes admin-card-enter {
+  from { opacity: 0; transform: translateY(24px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ── Card Header / Branding ───────────────────────────────────────────────── */
+
+.admin-auth-header {
+  padding: 2rem 2rem 1.5rem;
+  text-align: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, rgba(0,200,83,0.04) 0%, transparent 100%);
+}
+
+.admin-auth-logo {
+  font-size: 2rem;
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: #ffffff;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.admin-auth-logo span {
+  color: #e53935;
+}
+
+.admin-auth-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(0, 200, 83, 0.1);
+  border: 1px solid rgba(0, 200, 83, 0.2);
+  color: #00c853;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 20px;
+  margin-top: 8px;
+}
+
+.admin-auth-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #00c853;
+  animation: admin-pulse 2s infinite;
+}
+
+@keyframes admin-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.5; transform: scale(0.8); }
+}
+
+/* ── Body ─────────────────────────────────────────────────────────────────── */
+
+.admin-auth-body {
+  padding: 2rem;
+}
+
+.admin-auth-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0 0 6px 0;
+  letter-spacing: 0.5px;
+}
+
+.admin-auth-subtitle {
+  font-size: 0.84rem;
+  color: #666;
+  margin: 0 0 1.75rem 0;
+  line-height: 1.5;
+}
+
+/* ── Step Indicator ───────────────────────────────────────────────────────── */
+
+.admin-auth-steps {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-bottom: 1.75rem;
+}
+
+.admin-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+
+.admin-step-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #555;
+  flex-shrink: 0;
+  transition: all 0.3s ease;
+}
+
+.admin-step.is-active .admin-step-num {
+  border-color: #00c853;
+  color: #00c853;
+  background: rgba(0, 200, 83, 0.1);
+  box-shadow: 0 0 12px rgba(0, 200, 83, 0.25);
+}
+
+.admin-step.is-done .admin-step-num {
+  border-color: #00c853;
+  background: #00c853;
+  color: #000;
+}
+
+.admin-step-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #444;
+  transition: color 0.3s ease;
+}
+
+.admin-step.is-active .admin-step-label { color: #00c853; }
+.admin-step.is-done  .admin-step-label  { color: #888; }
+
+.admin-step-line {
+  flex: 1;
+  height: 1px;
+  background: rgba(255,255,255,0.08);
+  margin: 0 8px;
+}
+
+/* ── Form Fields ──────────────────────────────────────────────────────────── */
+
+.admin-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.admin-field-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: #888;
+}
+
+.admin-field-wrap {
+  position: relative;
+}
+
+.admin-field-input {
+  width: 100%;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  font-size: 0.9rem;
+  font-family: 'Outfit', sans-serif;
+  color: #ffffff;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+  box-sizing: border-box;
+}
+
+.admin-field-input::placeholder { color: #444; }
+
+.admin-field-input:focus {
+  border-color: #00c853;
+  box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.12);
+  background: rgba(0, 200, 83, 0.03);
+}
+
+.admin-field-input.has-icon-right {
+  padding-right: 3rem;
+}
+
+.admin-field-icon-btn {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: #555;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  transition: color 0.2s;
+}
+
+.admin-field-icon-btn:hover { color: #00c853; }
+
+/* ── OTP Digit Inputs ─────────────────────────────────────────────────────── */
+
+.admin-otp-group {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin: 0.5rem 0;
+}
+
+.admin-otp-digit {
+  width: 52px;
+  height: 60px;
+  text-align: center;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 10px;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  color: #00c853;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+  caret-color: #00c853;
+}
+
+.admin-otp-digit:focus {
+  border-color: #00c853;
+  box-shadow: 0 0 0 3px rgba(0, 200, 83, 0.15), inset 0 0 12px rgba(0, 200, 83, 0.05);
+  background: rgba(0, 200, 83, 0.04);
+}
+
+.admin-otp-digit.is-filled {
+  border-color: rgba(0, 200, 83, 0.4);
+}
+
+/* ── OTP Info Row ─────────────────────────────────────────────────────────── */
+
+.admin-otp-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #555;
+  margin-top: 0.25rem;
+}
+
+.admin-otp-timer {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: 'JetBrains Mono', monospace;
+  color: #00c853;
+  font-size: 0.78rem;
+}
+
+.admin-otp-timer.is-expiring { color: #e53935; }
+
+.admin-resend-btn {
+  background: none;
+  border: none;
+  color: #00c853;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-family: 'Outfit', sans-serif;
+  font-weight: 600;
+  padding: 0;
+  transition: opacity 0.2s;
+  text-decoration: underline;
+}
+
+.admin-resend-btn:disabled {
+  color: #444;
+  text-decoration: none;
+  cursor: default;
+}
+
+.admin-otp-email-hint {
+  text-align: center;
+  font-size: 0.8rem;
+  color: #555;
+  margin-top: 0.5rem;
+  line-height: 1.5;
+}
+
+.admin-otp-email-hint strong { color: #aaa; }
+
+/* ── Submit Button ────────────────────────────────────────────────────────── */
+
+.admin-auth-submit {
+  width: 100%;
+  padding: 0.9rem 1.5rem;
+  background: linear-gradient(135deg, #00c853, #00a040);
+  border: none;
+  border-radius: 10px;
+  color: #000000;
+  font-size: 0.9rem;
+  font-weight: 800;
+  font-family: 'Outfit', sans-serif;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.25s ease;
+  margin-top: 0.5rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.admin-auth-submit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.15) 0%, transparent 60%);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.admin-auth-submit:hover:not(:disabled)::after { opacity: 1; }
+
+.admin-auth-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 24px rgba(0, 200, 83, 0.35);
+}
+
+.admin-auth-submit:active:not(:disabled) { transform: translateY(0); }
+
+.admin-auth-submit:disabled {
+  background: linear-gradient(135deg, #1a1a1a, #111);
+  color: #444;
+  cursor: not-allowed;
+}
+
+/* ── Error & Success Messages ─────────────────────────────────────────────── */
+
+.admin-auth-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(229, 57, 53, 0.1);
+  border: 1px solid rgba(229, 57, 53, 0.25);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  color: #ef5350;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  animation: admin-shake 0.3s ease;
+}
+
+@keyframes admin-shake {
+  0%,100% { transform: translateX(0); }
+  25%     { transform: translateX(-6px); }
+  75%     { transform: translateX(6px); }
+}
+
+.admin-auth-success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 200, 83, 0.08);
+  border: 1px solid rgba(0, 200, 83, 0.2);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  color: #00c853;
+  font-size: 0.82rem;
+}
+
+/* ── Spinner ──────────────────────────────────────────────────────────────── */
+
+.admin-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(0, 0, 0, 0.3);
+  border-top-color: #000;
+  border-radius: 50%;
+  animation: admin-spin 0.6s linear infinite;
+}
+
+@keyframes admin-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ── Back Link ────────────────────────────────────────────────────────────── */
+
+.admin-auth-back {
+  background: none;
+  border: none;
+  color: #555;
+  font-size: 0.78rem;
+  cursor: pointer;
+  font-family: 'Outfit', sans-serif;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  transition: color 0.2s;
+  margin-top: 0.5rem;
+  text-align: center;
+  width: 100%;
+  justify-content: center;
+}
+
+.admin-auth-back:hover { color: #aaa; }
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
+
+.admin-auth-footer {
+  padding: 1rem 2rem 1.5rem;
+  text-align: center;
+  border-top: 1px solid rgba(255,255,255,0.05);
+}
+
+.admin-auth-footer p {
+  font-size: 0.72rem;
+  color: #333;
+  margin: 0;
+  letter-spacing: 0.5px;
+}
+
+/* ── Attempt Warning ──────────────────────────────────────────────────────── */
+
+.admin-attempts-warning {
+  text-align: center;
+  font-size: 0.75rem;
+  color: #e53935;
+  margin-top: 0.5rem;
+}
+
+/* ── Responsive ───────────────────────────────────────────────────────────── */
+
+@media (max-width: 480px) {
+  .admin-auth-card { border-radius: 16px; }
+  .admin-auth-body { padding: 1.5rem; }
+  .admin-auth-header { padding: 1.5rem 1.5rem 1rem; }
+  .admin-otp-digit { width: 42px; height: 52px; font-size: 1.25rem; }
+  .admin-otp-group { gap: 7px; }
+}

@@ -1,0 +1,75 @@
+/**
+ * prisma.js — singleton Prisma client with connection pool configuration.
+ *
+ * A single PrismaClient is reused across the entire process lifetime.
+ * Connection pool size defaults to (2 × CPU count + 1) which Prisma
+ * recommends for Node.js. Override via DATABASE_CONNECTION_LIMIT env var.
+ *
+ * For PgBouncer / Supabase, set DATABASE_URL with ?pgbouncer=true&connection_limit=1
+ */
+
+import { env } from '../config/environment.js'
+
+let _prisma = null
+
+export async function getPrisma() {
+    // Never connect during test runs — tests use the in-memory store.
+    if (
+        !env.DATABASE_URL ||
+        !env.USE_DATABASE ||
+        env.NODE_ENV === 'test' ||
+        process.argv.includes('--test') ||
+        process.env.NODE_TEST_CONTEXT
+    ) {
+        return null
+    }
+
+    if (!_prisma) {
+        const { PrismaClient } = await import('@prisma/client')
+        _prisma = new PrismaClient({
+            log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+            datasources: {
+                db: {
+                    url: env.DATABASE_URL,
+                },
+            },
+        })
+
+        // Verify connectivity on first boot so startup fails fast
+        // rather than silently falling back to the in-memory store.
+        try {
+            await _prisma.$connect()
+        } catch (err) {
+            console.error('[prisma] Failed to connect to database:', err.message)
+            _prisma = null
+            throw err
+        }
+
+        // Graceful shutdown: release connection pool cleanly.
+        for (const signal of ['SIGINT', 'SIGTERM']) {
+            process.once(signal, async () => {
+                if (_prisma) {
+                    await _prisma.$disconnect()
+                    _prisma = null
+                }
+            })
+        }
+    }
+
+    return _prisma
+}
+
+/**
+ * Returns the Prisma client or throws if the database is not reachable.
+ * Use this in routes that REQUIRE a live DB (production only).
+ */
+export async function requirePrisma() {
+    const prisma = await getPrisma()
+    if (!prisma) {
+        const err = new Error('Database is not configured or not reachable')
+        err.statusCode = 503
+        err.code = 'DB_UNAVAILABLE'
+        throw err
+    }
+    return prisma
+}

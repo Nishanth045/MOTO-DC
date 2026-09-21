@@ -1,0 +1,984 @@
+/* ==========================================================================
+   MOTO DC — CINEMATIC HERO & ULTRA-PREMIUM NAVIGATION (CHARCOAL & GOLD)
+   ========================================================================== */
+
+:root {
+  --moto-dark-bg: #070a12;
+  --moto-charcoal: #0e1320;
+  --moto-glass-nav: rgba(9, 12, 20, 0.88);
+  --moto-glass-card: rgba(14, 18, 28, 0.72);
+  --moto-glass-card-hover: rgba(20, 26, 40, 0.88);
+  --moto-gold: #e5c07b;
+  --moto-gold-bright: #ffd166;
+  --moto-gold-gradient: linear-gradient(135deg, #f7d794 0%, #e5c07b 45%, #c59b27 100%);
+  --moto-gold-glow: rgba(229, 192, 123, 0.28);
+  --moto-red: #e61919;
+  --moto-border-glass: rgba(255, 255, 255, 0.12);
+  --moto-border-gold: rgba(229, 192, 123, 0.35);
+  --moto-text-light: #f8fafc;
+  --moto-text-muted: #94a3b8;
+}
+
+/* ── 1. ULTRA-PREMIUM FIXED HEADER ── */
+.moto-header-wrapper {
+  position: sticky;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 999;
+  background: var(--moto-glass-nav);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-bottom: 1px solid var(--moto-border-glass);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.45);
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.moto-header-wrapper.is-scrolled {
+  background: rgba(6, 8, 14, 0.96);
+  border-bottom-color: rgba(229, 192, 123, 0.2);
+  box-shadow: 0 8px 36px rgba(0, 0, 0, 0.65);
+}
+
+.moto-header-inner {
+  max-width: 1540px;
+  margin: 0 auto;
+  padding: 0 2rem;
+  height: 74px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+/* Logo */
+.moto-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: none;
+  user-select: none;
+}
+
+.moto-brand-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  padding: 0.22rem 0.55rem;
+  background: var(--moto-gold-gradient);
+  color: #070a12;
+  border-radius: 3px;
+  text-transform: uppercase;
+  box-shadow: 0 2px 8px var(--moto-gold-glow);
+}
+
+.moto-brand-text {
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 1.85rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  line-height: 1;
+}
+
+.moto-brand-text span {
+  color: var(--moto-red);
+  font-weight: 900;
+  text-shadow: 0 0 16px rgba(230, 25, 25, 0.4);
+}
+
+/* Navigation Links */
+.moto-nav-desktop {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 100%;
+}
+
+.moto-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+
+.moto-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.5rem 0.75rem;
+  background: none;
+  border: none;
+  color: #e2e8f0;
+  font-family: var(--font-main, 'Plus Jakarta Sans', sans-serif);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: all 0.22s ease;
+  white-space: nowrap;
+}
+
+.moto-nav-link:hover,
+.moto-nav-item:hover > .moto-nav-link,
+.moto-nav-link.is-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.moto-nav-link.is-active::after {
+  content: '';
+  position: absolute;
+  bottom: 12px;
+  left: 0.75rem;
+  right: 0.75rem;
+  height: 2px;
+  background: var(--moto-gold-gradient);
+  border-radius: 99px;
+  box-shadow: 0 0 10px var(--moto-gold);
+}
+
+.moto-nav-arrow {
+  opacity: 0.6;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+
+.moto-nav-item:hover .moto-nav-arrow {
+  transform: rotate(180deg);
+  opacity: 1;
+  color: var(--moto-gold);
+}
+
+/* Mega / Dropdown Menus */
+.moto-dropdown-menu {
+  position: absolute;
+  top: calc(100% - 6px);
+  left: 0;
+  min-width: 260px;
+  background: rgba(11, 15, 24, 0.97);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid var(--moto-border-glass);
+  border-top: 2px solid var(--moto-gold);
+  border-radius: 10px;
+  padding: 0.85rem;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.7), 0 0 20px rgba(229, 192, 123, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  z-index: 1000;
+}
+
+.moto-nav-item:hover .moto-dropdown-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.moto-dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  color: #cbd5e1;
+  text-align: left;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.moto-dropdown-item:hover {
+  background: rgba(229, 192, 123, 0.1);
+  color: #ffffff;
+  transform: translateX(4px);
+}
+
+.moto-dropdown-item .item-icon {
+  color: var(--moto-gold);
+  opacity: 0.85;
+}
+
+.moto-dropdown-item:hover .item-icon {
+  opacity: 1;
+  transform: scale(1.1);
+}
+
+/* Header Actions Right */
+.moto-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.moto-action-icon-btn {
+  position: relative;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--moto-border-glass);
+  color: #e2e8f0;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.moto-action-icon-btn:hover {
+  background: rgba(229, 192, 123, 0.15);
+  border-color: var(--moto-border-gold);
+  color: var(--moto-gold);
+  transform: translateY(-2px);
+}
+
+.moto-badge-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  background: var(--moto-gold-gradient);
+  color: #070a12;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.65rem;
+  font-weight: 900;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  padding: 0 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.moto-cart-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--moto-border-glass);
+  color: #ffffff;
+  padding: 0.5rem 0.95rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.moto-cart-btn:hover {
+  background: rgba(229, 192, 123, 0.15);
+  border-color: var(--moto-border-gold);
+  color: var(--moto-gold);
+}
+
+.moto-cart-btn b {
+  background: var(--moto-gold-gradient);
+  color: #070a12;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.68rem;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+}
+
+/* Premium SHOP NOW CTA Button in Navbar */
+.moto-nav-shop-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.58rem 1.25rem;
+  background: var(--moto-gold-gradient);
+  color: #070a12 !important;
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: 0 4px 18px var(--moto-gold-glow);
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+
+.moto-nav-shop-cta:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(229, 192, 123, 0.45);
+  filter: brightness(1.08);
+}
+
+/* Mobile Toggle */
+.moto-mobile-toggle {
+  display: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--moto-border-glass);
+  color: #ffffff;
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* ── 2. PROMOTIONAL ANNOUNCEMENT BAR ── */
+.moto-promo-marquee-bar {
+  background: #080c16;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  position: relative;
+  z-index: 998;
+}
+
+.moto-marquee-track {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 3rem;
+  animation: moto-marquee-scroll 32s linear infinite;
+  will-change: transform;
+}
+
+.moto-promo-marquee-bar:hover .moto-marquee-track {
+  animation-play-state: paused;
+}
+
+.moto-marquee-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.moto-marquee-item strong {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.moto-marquee-item .highlight-gold {
+  color: var(--moto-gold);
+}
+
+.moto-marquee-item .highlight-red {
+  color: var(--moto-red);
+}
+
+.moto-marquee-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--moto-gold);
+  box-shadow: 0 0 8px var(--moto-gold);
+}
+
+@keyframes moto-marquee-scroll {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+/* ── 3. FULL-WIDTH, FULL-VIEWPORT CINEMATIC HERO ── */
+.moto-cinematic-hero {
+  position: relative;
+  width: 100%;
+  min-height: calc(100vh - 108px);
+  height: calc(100vh - 108px);
+  max-height: 1080px;
+  overflow: hidden;
+  background: var(--moto-dark-bg);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* Background Layers & Parallax */
+.moto-hero-slides-wrapper {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.moto-hero-slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1), visibility 1.2s;
+  z-index: 1;
+}
+
+.moto-hero-slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  z-index: 2;
+}
+
+.moto-hero-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 65% center;
+  transform: scale(1.02);
+  transition: transform 6.5s ease-out;
+  filter: brightness(0.92) contrast(1.08);
+}
+
+.moto-hero-slide.is-active .moto-hero-bg-img {
+  transform: scale(1.08);
+}
+
+/* Cinematic Dark Overlays */
+.moto-hero-vignette-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    /* Left heavy dark gradient so typography pops */
+    linear-gradient(90deg, rgba(7, 10, 18, 0.94) 0%, rgba(7, 10, 18, 0.82) 35%, rgba(7, 10, 18, 0.42) 65%, rgba(7, 10, 18, 0.2) 100%),
+    /* Bottom dark gradient for seamless feature card blending */
+    linear-gradient(180deg, rgba(7, 10, 18, 0.2) 0%, rgba(7, 10, 18, 0.65) 75%, rgba(7, 10, 18, 0.98) 100%),
+    /* Top vignette for navbar blend */
+    linear-gradient(0deg, transparent 80%, rgba(7, 10, 18, 0.7) 100%);
+}
+
+/* Atmospheric Smoke & Fog Light Particles */
+.moto-hero-fog-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(circle at 70% 30%, rgba(229, 192, 123, 0.08) 0%, transparent 60%),
+              radial-gradient(circle at 30% 80%, rgba(14, 25, 48, 0.45) 0%, transparent 70%);
+  animation: moto-fog-pulse 10s ease-in-out infinite alternate;
+}
+
+@keyframes moto-fog-pulse {
+  0% { opacity: 0.6; transform: scale(1); }
+  100% { opacity: 1; transform: scale(1.05); }
+}
+
+/* ── 4. HERO CONTENT & TYPOGRAPHY ── */
+.moto-hero-container {
+  position: relative;
+  z-index: 10;
+  max-width: 1540px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 3rem 2rem 7rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+}
+
+.moto-hero-text-block {
+  max-width: 680px;
+}
+
+/* Small Label */
+.moto-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.9rem;
+  background: rgba(229, 192, 123, 0.12);
+  border: 1px solid var(--moto-border-gold);
+  border-radius: 99px;
+  color: var(--moto-gold-bright);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  margin-bottom: 1.25rem;
+  animation: moto-fade-slide-up 0.8s ease backwards;
+}
+
+.moto-eyebrow-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--moto-gold);
+  box-shadow: 0 0 10px var(--moto-gold);
+  animation: moto-pulse-anim 2s infinite ease-in-out;
+}
+
+@keyframes moto-pulse-anim {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.4); opacity: 0.6; }
+}
+
+/* Large Headline */
+.moto-hero-title {
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: clamp(2.8rem, 5.8vw, 5rem);
+  font-weight: 900;
+  line-height: 1.02;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-transform: uppercase;
+  margin: 0 0 1.25rem 0;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.7);
+  animation: moto-fade-slide-up 0.9s cubic-bezier(0.16, 1, 0.3, 1) backwards 0.1s;
+}
+
+.moto-hero-title .title-accent {
+  display: inline-block;
+  background: var(--moto-gold-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 2px 14px rgba(229, 192, 123, 0.4));
+}
+
+/* Supporting line */
+.moto-hero-desc {
+  font-family: var(--font-main, 'Plus Jakarta Sans', sans-serif);
+  font-size: clamp(1rem, 1.3vw, 1.2rem);
+  line-height: 1.6;
+  color: #cbd5e1;
+  max-width: 580px;
+  margin: 0 0 2rem 0;
+  font-weight: 400;
+  animation: moto-fade-slide-up 1s cubic-bezier(0.16, 1, 0.3, 1) backwards 0.2s;
+}
+
+/* CTA Buttons Group */
+.moto-hero-cta-group {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  animation: moto-fade-slide-up 1.1s cubic-bezier(0.16, 1, 0.3, 1) backwards 0.3s;
+}
+
+/* Primary CTA (Metallic Gold with Black Text) */
+.moto-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.95rem 2.2rem;
+  background: var(--moto-gold-gradient);
+  color: #070a12;
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border-radius: 6px;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(229, 192, 123, 0.35);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  text-decoration: none;
+  position: relative;
+  overflow: hidden;
+}
+
+.moto-cta-primary::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: linear-gradient(60deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  transform: rotate(30deg) translateX(-100%);
+  transition: transform 0.6s ease;
+}
+
+.moto-cta-primary:hover::before {
+  transform: rotate(30deg) translateX(100%);
+}
+
+.moto-cta-primary:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 14px 32px rgba(229, 192, 123, 0.55);
+  filter: brightness(1.08);
+}
+
+/* Secondary CTA (Transparent Glass with White Text) */
+.moto-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.95rem 2.2rem;
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: #ffffff;
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  border-radius: 6px;
+  border: 1px solid var(--moto-border-glass);
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  text-decoration: none;
+}
+
+.moto-cta-secondary:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes moto-fade-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ── 5. HERO BOTTOM: 3 FLOATING FEATURE CARDS ── */
+.moto-hero-bottom-bar {
+  position: absolute;
+  bottom: 1.5rem;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  padding: 0 2rem;
+}
+
+.moto-hero-bottom-inner {
+  max-width: 1540px;
+  margin: 0 auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+}
+
+.moto-feature-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.25rem;
+  flex: 1;
+  max-width: 960px;
+}
+
+.moto-feature-card {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.1rem 1.4rem;
+  background: var(--moto-glass-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--moto-border-glass);
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
+  user-select: none;
+}
+
+.moto-feature-card:hover {
+  background: var(--moto-glass-card-hover);
+  border-color: var(--moto-border-gold);
+  transform: translateY(-6px);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5), 0 0 24px rgba(229, 192, 123, 0.2);
+}
+
+.moto-feature-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: rgba(229, 192, 123, 0.12);
+  border: 1px solid var(--moto-border-gold);
+  display: grid;
+  place-items: center;
+  color: var(--moto-gold-bright);
+  flex-shrink: 0;
+  transition: all 0.3s ease;
+}
+
+.moto-feature-card:hover .moto-feature-icon-box {
+  background: var(--moto-gold-gradient);
+  color: #070a12;
+  transform: scale(1.08) rotate(3deg);
+  box-shadow: 0 4px 14px var(--moto-gold-glow);
+}
+
+.moto-feature-card-info h3 {
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffffff;
+  margin: 0 0 0.2rem 0;
+}
+
+.moto-feature-card-info p {
+  font-family: var(--font-main, 'Plus Jakarta Sans', sans-serif);
+  font-size: 0.78rem;
+  color: var(--moto-text-muted);
+  margin: 0;
+  line-height: 1.35;
+}
+
+/* Slider Controls (Bottom Right) */
+.moto-hero-slider-controls {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  background: var(--moto-glass-card);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--moto-border-glass);
+  padding: 0.7rem 1.2rem;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.moto-slider-indicator-list {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.moto-slider-indicator-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: none;
+  border: none;
+  color: #64748b;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0.3rem;
+  border-radius: 4px;
+  transition: all 0.22s ease;
+}
+
+.moto-slider-indicator-btn .bar {
+  width: 18px;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 99px;
+  transition: all 0.35s ease;
+}
+
+.moto-slider-indicator-btn.is-active {
+  color: var(--moto-gold);
+}
+
+.moto-slider-indicator-btn.is-active .bar {
+  width: 36px;
+  background: var(--moto-gold-gradient);
+  box-shadow: 0 0 8px var(--moto-gold);
+}
+
+.moto-slider-nav-arrows {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.moto-slider-arrow-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--moto-border-glass);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.moto-slider-arrow-btn:hover {
+  background: rgba(229, 192, 123, 0.2);
+  border-color: var(--moto-border-gold);
+  color: var(--moto-gold);
+}
+
+/* ── 6. RESPONSIVE ADAPTATIONS (MOBILE & TABLET) ── */
+@media (max-width: 1200px) {
+  .moto-feature-cards-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 1024px) {
+  .moto-nav-desktop {
+    display: none;
+  }
+
+  .moto-mobile-toggle {
+    display: grid;
+  }
+
+  .moto-hero-bottom-inner {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 1rem;
+  }
+
+  .moto-hero-slider-controls {
+    align-self: flex-end;
+  }
+
+  .moto-feature-cards-grid {
+    grid-template-columns: repeat(3, 1fr);
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+    scrollbar-width: none;
+  }
+
+  .moto-feature-cards-grid::-webkit-scrollbar {
+    display: none;
+  }
+
+  .moto-feature-card {
+    min-width: 240px;
+  }
+}
+
+@media (max-width: 768px) {
+  .moto-cinematic-hero {
+    min-height: calc(100vh - 108px);
+    height: auto;
+    padding-bottom: 4rem;
+  }
+
+  .moto-hero-container {
+    padding: 2.5rem 1.25rem 13rem;
+  }
+
+  .moto-hero-title {
+    font-size: 2.5rem;
+  }
+
+  .moto-hero-desc {
+    font-size: 0.95rem;
+  }
+
+  .moto-hero-cta-group {
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .moto-cta-primary,
+  .moto-cta-secondary {
+    width: 100%;
+    text-align: center;
+  }
+
+  .moto-feature-cards-grid {
+    display: flex;
+    overflow-x: auto;
+    gap: 0.85rem;
+  }
+
+  .moto-hero-bottom-bar {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    padding: 0 1.25rem 2rem;
+    margin-top: -10rem;
+    z-index: 20;
+  }
+}
+
+/* Mobile Slide-Out Drawer Navigation */
+.moto-mobile-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(5, 7, 12, 0.97);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  display: flex;
+  flex-direction: column;
+  padding: 1.5rem;
+  overflow-y: auto;
+}
+
+.moto-mobile-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--moto-border-glass);
+  margin-bottom: 1.5rem;
+}
+
+.moto-mobile-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.moto-mobile-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.9rem 1rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--moto-border-glass);
+  border-radius: 8px;
+  color: #ffffff;
+  font-family: var(--font-heading, 'Outfit', sans-serif);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.moto-mobile-nav-item:hover,
+.moto-mobile-nav-item.is-active {
+  background: rgba(229, 192, 123, 0.12);
+  border-color: var(--moto-border-gold);
+  color: var(--moto-gold);
+}

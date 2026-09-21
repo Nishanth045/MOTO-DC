@@ -1,0 +1,203 @@
+/**
+ * auth.routes.js — Authentication endpoints.
+ *
+ * All auth service calls are async (they may hit PostgreSQL) — every
+ * handler that calls the service must await its result.
+ */
+
+import { Router } from 'express'
+import { z } from 'zod'
+import {
+    login,
+    loginAdminRequestOtp,
+    register,
+    requestEmailOtp,
+    requestOtp,
+    revokeAllRefreshTokens,
+    revokeRefreshToken,
+    rotateRefreshToken,
+    verifyAdminOtp,
+    verifyEmailOtp,
+    verifyOtp,
+} from '../services/auth.service.js'
+import { requireAuth } from '../middleware/auth.js'
+
+const router = Router()
+
+const phoneSchema = z.string().trim().regex(/^\+?[1-9]\d{9,14}$/, 'Enter a valid phone number')
+const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address')
+const otpRequestSchema = z.object({ phone: phoneSchema })
+const otpVerifySchema = z.object({ phone: phoneSchema, code: z.string().regex(/^\d{6}$/, 'OTP must be six digits') })
+const emailOtpRequestSchema = z.object({ email: emailSchema })
+const emailOtpVerifySchema = z.object({ email: emailSchema, code: z.string().regex(/^\d{6}$/, 'Verification code must be six digits') })
+const refreshSchema = z.object({ refreshToken: z.string().min(20) })
+const passwordSchema = z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128, 'Password must be 128 characters or fewer')
+    .regex(/[A-Z]/, 'Password must include an uppercase letter')
+    .regex(/[a-z]/, 'Password must include a lowercase letter')
+    .regex(/[0-9]/, 'Password must include a number')
+const registrationSchema = z.object({
+    name: z.string().trim().min(1, 'Name is required').max(80, 'Name must be 80 characters or fewer'),
+    email: emailSchema,
+    password: passwordSchema,
+})
+const loginSchema = z.object({ email: emailSchema, password: passwordSchema })
+const adminLoginSchema = z.object({
+    email: emailSchema,
+    password: z.string().min(1, 'Password is required'),
+})
+const adminVerifySchema = z.object({
+    email: emailSchema,
+    code: z.string().regex(/^\d{6}$/, 'Verification code must be six digits'),
+})
+
+function invalidRequest(response, message) {
+    return response.status(400).json({ success: false, error: { code: 'INVALID_REQUEST', message } })
+}
+
+// ─── Admin Email + Password + OTP ─────────────────────────────────────────────
+
+router.post('/admin/login', async (request, response) => {
+    const parsed = adminLoginSchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await loginAdminRequestOtp(parsed.data)
+        response.json({ success: true, data, message: 'Admin verification code sent' })
+    } catch (error) {
+        response.status(error.statusCode || 401).json({
+            success: false,
+            error: { code: error.code || 'INVALID_ADMIN_CREDENTIALS', message: error.message },
+        })
+    }
+})
+
+router.post('/admin/verify', async (request, response) => {
+    const parsed = adminVerifySchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await verifyAdminOtp(parsed.data.email, parsed.data.code)
+        response.json({ success: true, data, message: 'Admin authenticated successfully' })
+    } catch (error) {
+        response.status(error.statusCode || 400).json({
+            success: false,
+            error: { code: error.code || 'OTP_FAILED', message: error.message },
+        })
+    }
+})
+
+// ─── Email/password ───────────────────────────────────────────────────────────
+
+router.post('/register', async (request, response) => {
+    const parsed = registrationSchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await register(parsed.data)
+        response.status(201).json({ success: true, data, message: 'Account created successfully' })
+    } catch (error) {
+        response.status(error.statusCode || 500).json({
+            success: false,
+            error: { code: error.code || 'AUTHENTICATION_FAILED', message: error.message },
+        })
+    }
+})
+
+router.post('/login', async (request, response) => {
+    const parsed = loginSchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await login(parsed.data)
+        response.json({ success: true, data, message: 'Signed in successfully' })
+    } catch (error) {
+        response.status(error.statusCode || 500).json({
+            success: false,
+            error: { code: error.code || 'AUTHENTICATION_FAILED', message: error.message },
+        })
+    }
+})
+
+// ─── Phone OTP ────────────────────────────────────────────────────────────────
+
+router.post('/otp/request', async (request, response, next) => {
+    const parsed = otpRequestSchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await requestOtp(parsed.data.phone)
+        response.json({ success: true, data, message: 'OTP sent' })
+    } catch (error) {
+        next(error)
+    }
+})
+
+router.post('/otp/verify', async (request, response, next) => {
+    const parsed = otpVerifySchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await verifyOtp(parsed.data.phone, parsed.data.code)
+        response.json({ success: true, data, message: 'Signed in successfully' })
+    } catch (error) {
+        response.status(error.statusCode || 400).json({
+            success: false,
+            error: { code: error.code || 'OTP_FAILED', message: error.message },
+        })
+    }
+})
+
+// ─── Email OTP ────────────────────────────────────────────────────────────────
+
+router.post('/email-otp/request', async (request, response, next) => {
+    const parsed = emailOtpRequestSchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await requestEmailOtp(parsed.data.email)
+        response.json({ success: true, data, message: 'Verification email sent' })
+    } catch (error) {
+        next(error)
+    }
+})
+
+router.post('/email-otp/verify', async (request, response, next) => {
+    const parsed = emailOtpVerifySchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
+    try {
+        const data = await verifyEmailOtp(parsed.data.email, parsed.data.code)
+        response.json({ success: true, data, message: 'Email verified successfully' })
+    } catch (error) {
+        response.status(error.statusCode || 400).json({
+            success: false,
+            error: { code: error.code || 'OTP_FAILED', message: error.message },
+        })
+    }
+})
+
+// ─── Token rotation ───────────────────────────────────────────────────────────
+
+router.post('/refresh', async (request, response) => {
+    const parsed = refreshSchema.safeParse(request.body)
+    if (!parsed.success) return invalidRequest(response, 'Refresh token is required')
+    try {
+        const data = await rotateRefreshToken(parsed.data.refreshToken)
+        response.json({ success: true, data })
+    } catch (error) {
+        response.status(401).json({
+            success: false,
+            error: { code: 'INVALID_REFRESH_TOKEN', message: 'Refresh token is invalid or expired' },
+        })
+    }
+})
+
+// ─── Logout ───────────────────────────────────────────────────────────────────
+
+router.post('/logout', async (request, response) => {
+    const parsed = refreshSchema.safeParse(request.body)
+    if (parsed.success) await revokeRefreshToken(parsed.data.refreshToken)
+    response.json({ success: true, message: 'Signed out successfully' })
+})
+
+router.post('/logout-all', requireAuth, async (request, response) => {
+    await revokeAllRefreshTokens(request.auth.userId)
+    response.json({ success: true, message: 'All sessions signed out successfully' })
+})
+
+export default router
