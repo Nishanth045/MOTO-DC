@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /motodc-secure-admin/
+Disallow: /admin/
+Allow: /

@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Vite & build cache
+.vite/
+.vite
+
+# Environment variables
+.env
+.env.*
+!.env.example
