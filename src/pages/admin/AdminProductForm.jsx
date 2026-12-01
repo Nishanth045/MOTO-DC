@@ -22,8 +22,10 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
   const [brand, setBrand] = useState(product?.brand || 'Moto DC Pitshop')
   const [description, setDescription] = useState(product?.description || '')
   const [price, setPrice] = useState(product?.price || '')
+  const [discount, setDiscount] = useState(product?.discount || product?.discount_percent || 0)
   const [stock, setStock] = useState(product?.stock_quantity !== undefined ? product.stock_quantity : 20)
   const [status, setStatus] = useState(product?.status || 'ACTIVE')
+  const [compatibleModels, setCompatibleModels] = useState(product?.compatibleModels || product?.compatibility || '')
 
   // Images state
   const [selectedImage, setSelectedImage] = useState(product?.image_url || '/commuter_air_filter.jpg')
@@ -63,6 +65,8 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
         brand: brand.trim(),
         description: description.trim(),
         price: numPrice,
+        discount: Number(discount) || 0,
+        compatibleModels: compatibleModels.trim(),
         stock_quantity: numStock,
         status: numStock === 0 ? 'OUT_OF_STOCK' : status,
         images: [selectedImage],
@@ -217,8 +221,8 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
             </div>
           </div>
 
-          {/* Row 3: Price, Stock, Status */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+          {/* Row 3: Price, Discount, Stock, Status */}
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0.75rem' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4, textTransform: 'uppercase' }}>
                 Price (₹ INR) *
@@ -233,6 +237,21 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 required
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4, textTransform: 'uppercase' }}>
+                Discount (%)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                className="admin-input"
+                style={{ width: '100%' }}
+                placeholder="0"
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
               />
             </div>
             <div>
@@ -280,6 +299,24 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
               value={description}
               onChange={(e) => setDescription(e.target.value)}
             />
+          </div>
+
+          {/* Compatible Motorcycle Models */}
+          <div>
+            <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4, textTransform: 'uppercase' }}>
+              Compatible Motorcycle Models
+            </label>
+            <input
+              type="text"
+              className="admin-input"
+              style={{ width: '100%' }}
+              placeholder="e.g. Royal Enfield Classic 350, Hunter 350, Himalayan 450, KTM Duke 390"
+              value={compatibleModels}
+              onChange={(e) => setCompatibleModels(e.target.value)}
+            />
+            <p style={{ fontSize: '0.7rem', color: 'var(--admin-text-dim)', marginTop: 4, marginBottom: 0 }}>
+              Comma-separated motorcycle models verified for 100% direct fitment.
+            </p>
           </div>
 
           {/* Image Selection / Upload */}

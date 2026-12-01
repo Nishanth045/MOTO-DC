@@ -34,7 +34,6 @@ export default function CinematicHeader({
   handleSearchChange,
   clearSearch,
   searchInputRef,
-  setAdminView,
   updateFinder
 }) {
   const [isScrolled, setIsScrolled] = useState(false)
@@ -336,23 +335,6 @@ export default function CinematicHeader({
                 onClick={() => handleNavClick('store')}
               >
                 CONTACT
-              </button>
-            </div>
-
-            {/* ADMIN ACCESS */}
-            <div className="moto-nav-item">
-              <button
-                type="button"
-                className="moto-nav-link"
-                style={{ color: 'var(--moto-gold)', fontWeight: 800 }}
-                onClick={() => {
-                  if (setAdminView) {
-                    setAdminView(true)
-                    window.history.pushState({}, '', '/admin')
-                  }
-                }}
-              >
-                ⚡ ADMIN
               </button>
             </div>
           </nav>

@@ -12,6 +12,9 @@ import {
   CreditCard,
   User,
   MapPin,
+  Printer,
+  FileText,
+  RotateCcw,
 } from 'lucide-react'
 import AdminLayout from './AdminLayout.jsx'
 import { ordersApi } from '../../services/api.js'
@@ -92,6 +95,96 @@ export default function AdminOrders() {
       }
     } catch (err) {
       alert(err.message)
+    }
+  }
+
+  function handlePrintInvoice(order) {
+    const printWindow = window.open('', '_blank')
+    if (!printWindow) return
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <title>MOTO DC - Official Tax Invoice #${order.order_number}</title>
+          <style>
+            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #111; line-height: 1.5; }
+            .header { display: flex; justify-content: space-between; border-bottom: 2px solid #222; padding-bottom: 20px; margin-bottom: 24px; }
+            .logo { font-size: 26px; font-weight: 900; letter-spacing: 2px; }
+            .badge { display: inline-block; background: #c5a059; color: #000; padding: 3px 8px; font-weight: 800; font-size: 11px; border-radius: 3px; }
+            table { width: 100%; border-collapse: collapse; margin: 24px 0; }
+            th, td { border: 1px solid #e2e8f0; padding: 12px; text-align: left; }
+            th { background: #f8fafc; font-size: 12px; text-transform: uppercase; color: #475569; }
+            .total-box { margin-left: auto; width: 280px; margin-top: 20px; border-top: 2px solid #222; padding-top: 10px; }
+            .total-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
+            .grand-total { font-weight: 900; font-size: 18px; color: #000; border-top: 1px solid #ddd; padding-top: 8px; }
+            .footer { margin-top: 40px; border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 11px; color: #64748b; text-align: center; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <div>
+              <div class="logo">MOTO DC <span class="badge">PITSHOP</span></div>
+              <p style="margin: 4px 0; font-size: 13px; color: #555;">High-Performance Motorcycle Spares & Gear</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>GSTIN:</strong> 33AAAAA0000A1Z5</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Invoice / Order:</strong> ${order.order_number}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Date:</strong> ${new Date(order.created_at).toLocaleString('en-IN')}</p>
+            </div>
+            <div style="text-align: right;">
+              <h3 style="margin: 0 0 6px 0; font-size: 14px; text-transform: uppercase;">Customer Consignee</h3>
+              <p style="margin: 2px 0; font-weight: 700;">${order.shipping_name || 'Rider'}</p>
+              <p style="margin: 2px 0; font-size: 13px;">Phone: ${order.shipping_phone || 'N/A'}</p>
+              <p style="margin: 2px 0; font-size: 13px;">${order.shipping_address || ''}</p>
+              <p style="margin: 2px 0; font-size: 13px;">${order.shipping_city || ''}, ${order.shipping_state || ''} - ${order.shipping_postal_code || ''}</p>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Item Description</th>
+                <th style="text-align: center;">Qty</th>
+                <th style="text-align: right;">Rate (₹)</th>
+                <th style="text-align: right;">Amount (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(order.items || []).map(item => `
+                <tr>
+                  <td><strong>${item.product_name}</strong></td>
+                  <td style="text-align: center;">${item.quantity}</td>
+                  <td style="text-align: right;">₹${Number(item.unit_price).toLocaleString('en-IN')}</td>
+                  <td style="text-align: right; font-weight: 700;">₹${Number(item.subtotal).toLocaleString('en-IN')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+
+          <div class="total-box">
+            <div class="total-row"><span>Subtotal:</span><span>₹${Number(order.subtotal || order.total_amount).toLocaleString('en-IN')}</span></div>
+            <div class="total-row"><span>Shipping:</span><span>₹${Number(order.shipping_fee || 0).toLocaleString('en-IN')}</span></div>
+            <div class="total-row grand-total"><span>Total Paid:</span><span>₹${Number(order.total_amount).toLocaleString('en-IN')}</span></div>
+            <p style="margin-top: 8px; font-size: 12px; color: #16a34a; font-weight: 700;">Payment Mode: ${order.payment_method} (${order.payment_status})</p>
+          </div>
+
+          <div class="footer">
+            <p>Thank you for choosing MOTO DC. Genuine Parts Guarantee · 100% Dyno & Track Tested.</p>
+            <p>For support contact: support@motodc.co · +91 93630 66614</p>
+          </div>
+          <script>window.print();</script>
+        </body>
+      </html>
+    `)
+    printWindow.document.close()
+  }
+
+  async function handleRefundOrder(orderId) {
+    if (!window.confirm('Process refund for this order? This will mark payment and order status as REFUNDED.')) return
+    try {
+      await handleUpdatePayment(orderId, 'REFUNDED')
+      await handleUpdateStatus(orderId, 'REFUNDED')
+      showToast('Order and payment updated to REFUNDED')
+    } catch (err) {
+      alert(err.message || 'Refund processing failed')
     }
   }
 
@@ -395,6 +488,37 @@ export default function AdminOrders() {
                   <span style={{ color: 'var(--admin-gold)' }}>₹{Number(selectedOrder.total_amount || 0).toLocaleString('en-IN')}</span>
                 </div>
               </div>
+            </div>
+
+            {/* Modal Bottom Actions: Print Invoice, Refund, Close */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 16, flexWrap: 'wrap', gap: 10 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="admin-btn admin-btn-secondary"
+                  onClick={() => handlePrintInvoice(selectedOrder)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <Printer size={15} /> Print Official Invoice
+                </button>
+                {selectedOrder.payment_status !== 'REFUNDED' && (
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-danger"
+                    onClick={() => handleRefundOrder(selectedOrder.order_id)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <RotateCcw size={14} /> Process Refund
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                className="admin-btn admin-btn-secondary"
+                onClick={() => setDetailModalOpen(false)}
+              >
+                Close Window
+              </button>
             </div>
           </div>
         </div>

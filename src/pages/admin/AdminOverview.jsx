@@ -195,7 +195,7 @@ export default function AdminOverview() {
             <TrendingUp size={18} color="var(--admin-gold)" />
             Login & Traffic Analytics (Last 30 Days)
           </div>
-          <Link to="/motodc-secure-admin/analytics" className="admin-btn admin-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
+          <Link to="/admin/reports" className="admin-btn admin-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
             Detailed Analytics <ArrowRight size={14} />
           </Link>
         </div>
@@ -245,7 +245,7 @@ export default function AdminOverview() {
               <ShoppingCart size={18} color="var(--admin-blue)" />
               Recent Orders
             </div>
-            <Link to="/motodc-secure-admin/orders" className="admin-btn admin-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
+            <Link to="/admin/orders" className="admin-btn admin-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
               View All <ArrowRight size={14} />
             </Link>
           </div>
@@ -293,7 +293,7 @@ export default function AdminOverview() {
               <span className="pulse-dot" />
               Active Users Online ({liveUsersList.length || metrics.activeUsers})
             </div>
-            <Link to="/motodc-secure-admin/live-users" className="admin-btn admin-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
+            <Link to="/admin/live-users" className="admin-btn admin-btn-secondary" style={{ fontSize: '0.75rem', textDecoration: 'none' }}>
               Full Radar <ArrowRight size={14} />
             </Link>
           </div>

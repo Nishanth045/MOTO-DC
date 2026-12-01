@@ -2,7 +2,9 @@ import axios from 'axios'
 
 // Centralized API configuration — supports VITE_API_URL or default local backend
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1'
+  import.meta.env.VITE_API_URL
+    ? `${import.meta.env.VITE_API_URL}/api/v1`
+    : '/api/v1'
 ).replace(/\/+$/, '')
 
 export const apiClient = axios.create({
@@ -38,16 +40,16 @@ apiClient.interceptors.response.use(
       error.message ||
       'An unexpected error occurred'
 
-    // Auto-redirect to admin login on unauthorized admin requests
+    // Auto-redirect to admin login on expired/invalid session (401)
     if (
-      (status === 401 || status === 403) &&
-      (window.location.pathname.startsWith('/motodc-secure-admin') || window.location.pathname.startsWith('/admin')) &&
+      status === 401 &&
+      window.location.pathname.startsWith('/admin') &&
       !window.location.pathname.includes('/login') &&
-      !window.location.pathname.includes('/otp')
+      !window.location.pathname.includes('/verify-otp')
     ) {
       localStorage.removeItem('moto-dc-access-token')
       localStorage.removeItem('moto-dc-account')
-      window.location.href = '/motodc-secure-admin/login'
+      window.location.href = '/admin/login'
     }
 
     const customErr = new Error(message)

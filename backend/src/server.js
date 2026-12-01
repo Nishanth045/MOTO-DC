@@ -18,6 +18,14 @@ const server = app.listen(env.PORT, '0.0.0.0', () => {
     }))
 })
 
+server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+        console.error(`[server] Port ${env.PORT} is already in use by another process. Please close it or set PORT in backend/.env`)
+    } else {
+        console.error('[server] Startup error:', err.message)
+    }
+})
+
 // ─── Housekeeping: purge expired OTPs + revoked refresh tokens ───────────────
 // Runs every hour; safe to call even when the DB is not configured.
 const PURGE_INTERVAL_MS = 60 * 60 * 1000

@@ -20,7 +20,11 @@ export default class ErrorBoundary extends Component {
     localStorage.removeItem('moto-dc-refresh-token')
     localStorage.removeItem('moto-dc-account')
     sessionStorage.clear()
-    window.location.href = '/motodc-secure-admin/login'
+    if (window.location.pathname.startsWith('/admin')) {
+      window.location.href = '/admin/login'
+    } else {
+      window.location.href = '/'
+    }
   }
 
   render() {

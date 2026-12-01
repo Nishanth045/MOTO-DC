@@ -5,7 +5,7 @@
  * The OTP is entered by the admin from their email — never returned by the API.
  */
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+const API = import.meta.env.VITE_API_URL || ''
 
 // ─── Token helpers ────────────────────────────────────────────────────────────
 
@@ -36,7 +36,7 @@ export function getStoredAccount() {
 export function isAdminLoggedIn() {
     const token = getAdminToken()
     const account = getStoredAccount()
-    return Boolean(token && account?.role === 'ADMIN')
+    return Boolean(token && (account?.role === 'ADMIN' || account?.role === 'SUPER_ADMIN'))
 }
 
 // ─── API calls ────────────────────────────────────────────────────────────────
@@ -53,7 +53,11 @@ async function adminRequest(path, options = {}) {
     })
     const result = await res.json().catch(() => null)
     if (!res.ok) {
-        const msg = result?.error?.message || `Request failed (${res.status})`
+        const msg =
+            result?.error?.message ||
+            (res.status >= 500
+                ? 'Backend server is not reachable on port 5000. Please ensure the backend is running: npm run server'
+                : `Request failed (${res.status})`)
         const err = new Error(msg)
         err.code = result?.error?.code
         err.status = res.status

@@ -101,6 +101,9 @@ if (!isTestEnv) {
     app.use('/api/admin/auth/login', adminLoginLimiter)
     app.use('/api/admin/auth/verify-otp', adminOtpLimiter)
     app.use('/api/admin/auth/resend-otp', adminResendLimiter)
+    app.use('/api/v1/admin/auth/login', adminLoginLimiter)
+    app.use('/api/v1/admin/auth/verify-otp', adminOtpLimiter)
+    app.use('/api/v1/admin/auth/resend-otp', adminResendLimiter)
 
     // Apply default limiter to everything else
     app.use(defaultLimiter)
@@ -140,6 +143,7 @@ app.get('/health', async (request, response) => {
 
 // ─── API routes ──────────────────────────────────────────────────────────────
 
+// Public Customer APIs
 app.use('/api/v1/products', productsRoutes)
 app.use('/api/v1/auth', authRoutes)
 app.use('/api/v1/cart', requireCustomer, cartRoutes)
@@ -148,15 +152,18 @@ app.use('/api/v1/orders', requireCustomer, ordersRoutes)
 app.use('/api/v1/profile', requireCustomer, profileRoutes)
 app.use('/api/v1/addresses', requireCustomer, addressesRoutes)
 app.use('/api/v1/reviews', requireCustomer, reviewsRoutes)
-app.use('/api/v1/admin', adminRoutes)
 
-// Admin auth — dedicated, unauthenticated routes for login flow
+// Dedicated Admin Authentication Routes (mounted before adminRoutes)
+app.use('/api/v1/admin/auth', adminAuthRoutes)
 app.use('/api/admin/auth', adminAuthRoutes)
+
+// Protected Admin API Routes (strictly require ADMIN or SUPER_ADMIN role)
+app.use('/api/v1/admin', adminRoutes)
+app.use('/api/admin', adminRoutes)
 
 // Legacy aliases (kept for backward compatibility)
 app.use('/api/products', productsRoutes)
 app.use('/api/auth', authRoutes)
-app.use('/api/admin', adminRoutes)
 
 // ─── Error handling ──────────────────────────────────────────────────────────
 

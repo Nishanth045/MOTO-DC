@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Routes, Route, useNavigate, Link } from 'react-router-dom'
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { Routes, Route, useNavigate, Link, useLocation, Navigate } from 'react-router-dom'
 import {
   ArrowRight,
   ChevronRight,
@@ -55,10 +55,19 @@ import './navigation.css'
 import './cinematicHero.css'
 import CinematicHeader from './CinematicHeader.jsx'
 import CinematicHero from './CinematicHero.jsx'
-import AdminDashboard from './AdminDashboard.jsx'
 import AdminLoginPage from './pages/admin/AdminLoginPage.jsx'
 import AdminOtpPage from './pages/admin/AdminOtpPage.jsx'
 import AdminProtectedRoute from './pages/admin/AdminProtectedRoute.jsx'
+import AdminOverview from './pages/admin/AdminOverview.jsx'
+import AdminProducts from './pages/admin/AdminProducts.jsx'
+import AdminOrders from './pages/admin/AdminOrders.jsx'
+import AdminUsers from './pages/admin/AdminUsers.jsx'
+import AdminInventory from './pages/admin/AdminInventory.jsx'
+import AdminCategories from './pages/admin/AdminCategories.jsx'
+import AdminFitment from './pages/admin/AdminFitment.jsx'
+import AdminReports from './pages/admin/AdminReports.jsx'
+import AdminSettings from './pages/admin/AdminSettings.jsx'
+import AdminLiveUsers from './pages/admin/AdminLiveUsers.jsx'
 import Collection from './pages/Collection.jsx'
 import BikeCompany from './pages/BikeCompany.jsx'
 import BikeModel from './pages/BikeModel.jsx'
@@ -239,8 +248,17 @@ const bikeYears = ['2026', '2025', '2024', '2023', '2022', '2021', '2020']
 
 function App() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const isAdminRoute = location.pathname.startsWith('/admin')
+
   const [cart, setCart] = useState([])
-  const [wishlist, setWishlist] = useState(() => JSON.parse(localStorage.getItem('moto-dc-wishlist') || '[]'))
+  const [wishlist, setWishlist] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('moto-dc-wishlist') || '[]')
+    } catch {
+      return []
+    }
+  })
   const [catalog, setCatalog] = useState(initialProducts)
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState('')
@@ -259,8 +277,13 @@ function App() {
   const [debugCode, setDebugCode] = useState('')
   const [authError, setAuthError] = useState('')
   const [authLoading, setAuthLoading] = useState(false)
-  const [account, setAccount] = useState(() => JSON.parse(localStorage.getItem('moto-dc-account') || 'null'))
-  const [adminView, setAdminView] = useState(() => window.location.pathname === '/admin')
+  const [account, setAccount] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('moto-dc-account') || 'null')
+    } catch {
+      return null
+    }
+  })
   const [menuOpen, setMenuOpen] = useState(false)
   const [toast, setToast] = useState('')
 
@@ -305,14 +328,6 @@ function App() {
       scrollTo('find-parts')
     }
   }
-
-  useEffect(() => {
-    const handlePopState = () => {
-      setAdminView(window.location.pathname === '/admin')
-    }
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
 
   // Live search
   const [searchOpen, setSearchOpen] = useState(false)
@@ -611,9 +626,6 @@ function App() {
       localStorage.setItem('moto-dc-access-token', result.data.accessToken)
       localStorage.setItem('moto-dc-refresh-token', result.data.refreshToken)
       setAccount(result.data.user)
-      const isAdmin = result.data.user?.role === 'ADMIN'
-      setAdminView(isAdmin)
-      if (isAdmin) window.history.pushState({}, '', '/admin')
       setAuthOpen(false)
       setToast(authMode === 'signup' ? 'Your Moto DC account is ready' : 'Welcome back to Moto DC')
       window.setTimeout(() => setToast(''), 2800)
@@ -626,8 +638,7 @@ function App() {
     localStorage.removeItem('moto-dc-account')
     localStorage.removeItem('moto-dc-access-token')
     localStorage.removeItem('moto-dc-refresh-token')
-    setAccount(null); setAdminView(false)
-    if (window.location.pathname === '/admin') window.history.pushState({}, '', '/')
+    setAccount(null)
     setToast('Signed out successfully')
     window.setTimeout(() => setToast(''), 2800)
   }
@@ -733,6 +744,34 @@ function App() {
   const filteredBrands = popularBrandsList.filter((b) => !searchBrandQuery || b.name.toLowerCase().includes(searchBrandQuery.toLowerCase()))
 
 
+  // Completely separate and protected Admin Portal architecture
+  if (isAdminRoute) {
+    return (
+      <Routes>
+        {/* Admin Login & 2FA */}
+        <Route path="/admin/login" element={<AdminLoginPage />} />
+        <Route path="/admin/verify-otp" element={<AdminOtpPage />} />
+
+        {/* Protected Administration Console */}
+        <Route path="/admin/dashboard" element={<AdminProtectedRoute><AdminOverview /></AdminProtectedRoute>} />
+        <Route path="/admin/products" element={<AdminProtectedRoute><AdminProducts /></AdminProtectedRoute>} />
+        <Route path="/admin/products/new" element={<AdminProtectedRoute><AdminProducts openNewModal /></AdminProtectedRoute>} />
+        <Route path="/admin/orders" element={<AdminProtectedRoute><AdminOrders /></AdminProtectedRoute>} />
+        <Route path="/admin/customers" element={<AdminProtectedRoute><AdminUsers /></AdminProtectedRoute>} />
+        <Route path="/admin/inventory" element={<AdminProtectedRoute><AdminInventory /></AdminProtectedRoute>} />
+        <Route path="/admin/categories" element={<AdminProtectedRoute><AdminCategories /></AdminProtectedRoute>} />
+        <Route path="/admin/fitment" element={<AdminProtectedRoute><AdminFitment /></AdminProtectedRoute>} />
+        <Route path="/admin/reports" element={<AdminProtectedRoute><AdminReports /></AdminProtectedRoute>} />
+        <Route path="/admin/settings" element={<AdminProtectedRoute><AdminSettings /></AdminProtectedRoute>} />
+        <Route path="/admin/users" element={<AdminProtectedRoute><AdminUsers /></AdminProtectedRoute>} />
+        <Route path="/admin/analytics" element={<AdminProtectedRoute><AdminReports /></AdminProtectedRoute>} />
+        <Route path="/admin/live-users" element={<AdminProtectedRoute><AdminLiveUsers /></AdminProtectedRoute>} />
+        <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+        <Route path="/admin/*" element={<Navigate to="/admin/dashboard" replace />} />
+      </Routes>
+    )
+  }
+
   return (
     <div className="app-shell">
       {/* ── CINEMATIC PREMIUM HEADER (replaces old site-header + top-ticker) ── */}
@@ -749,7 +788,6 @@ function App() {
         handleSearchChange={handleSearchChange}
         clearSearch={clearSearch}
         searchInputRef={searchInputRef}
-        setAdminView={setAdminView}
         updateFinder={updateFinder}
       />
 
@@ -782,28 +820,6 @@ function App() {
       </div>
 
       <Routes>
-        {/* ── Admin Auth Pages (public, no header/subnav) ── */}
-        <Route path="/admin/login" element={<AdminLoginPage />} />
-        <Route path="/admin/verify-otp" element={<AdminOtpPage />} />
-
-        {/* ── Admin Dashboard (protected — requires ADMIN role JWT) ── */}
-        <Route
-          path="/admin/dashboard"
-          element={
-            <AdminProtectedRoute>
-              <AdminDashboard
-                account={account}
-                catalog={catalog}
-                onUpdateCatalog={(updatedCatalog) => setCatalog(updatedCatalog)}
-                onSignOut={signOut}
-                onBackToShop={() => navigate('/')}
-              />
-            </AdminProtectedRoute>
-          }
-        />
-        {/* Redirect /admin → /admin/login */}
-        <Route path="/admin" element={<AdminLoginPage />} />
-
         {/* Dedicated Collection pages */}
         <Route
           path="/collections/:category"
@@ -1578,14 +1594,6 @@ function App() {
         <div className="footer-bottom">
           <small>© 2026 MOTO DC Pitshop. All rights reserved.</small>
           <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'center' }}>
-            <button
-              type="button"
-              className="footer-admin-link"
-              onClick={() => { setAdminView(true); window.history.pushState({}, '', '/admin') }}
-              style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: '0.8rem', textDecoration: 'underline' }}
-            >
-              Admin Portal
-            </button>
             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>100% Encrypted Checkout • UPI / Cards / COD</span>
           </div>
         </div>

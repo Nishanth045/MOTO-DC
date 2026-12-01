@@ -5,15 +5,20 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
+        "server": "npm --prefix backend run dev",
+        "start:backend": "npm --prefix backend start",
         "build": "vite build",
         "lint": "oxlint",
         "preview": "vite preview"
     },
     "dependencies": {
+        "axios": "^1.7.9",
         "lucide-react": "^0.468.0",
         "react": "^19.2.8",
         "react-dom": "^19.2.8",
-        "react-router-dom": "^7.18.4"
+        "react-router-dom": "^7.18.4",
+        "recharts": "^2.15.0",
+        "socket.io-client": "^4.8.1"
     },
     "devDependencies": {
         "@types/react": "^19.2.18",

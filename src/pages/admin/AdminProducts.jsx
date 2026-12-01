@@ -17,7 +17,7 @@ import AdminLayout from './AdminLayout.jsx'
 import AdminProductForm from './AdminProductForm.jsx'
 import { productsApi, categoriesApi } from '../../services/api.js'
 
-export default function AdminProducts() {
+export default function AdminProducts({ openNewModal = false }) {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
@@ -33,11 +33,17 @@ export default function AdminProducts() {
   const [sort, setSort] = useState('newest')
 
   // Modals & Editing
-  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isModalOpen, setIsModalOpen] = useState(() => openNewModal || window.location.pathname === '/admin/products/new')
   const [editingProduct, setEditingProduct] = useState(null)
   const [stockUpdatingId, setStockUpdatingId] = useState(null)
   const [newStockVal, setNewStockVal] = useState('')
   const [toastMessage, setToastMessage] = useState('')
+
+  useEffect(() => {
+    if (openNewModal || window.location.pathname === '/admin/products/new') {
+      setIsModalOpen(true)
+    }
+  }, [openNewModal])
 
   function showToast(msg) {
     setToastMessage(msg)
