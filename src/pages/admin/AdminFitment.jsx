@@ -1,148 +1,156 @@
-import { useState, useEffect } from 'react'
-import {
-  Bike,
-  Search,
-  Plus,
-  Trash2,
-  CheckCircle,
-  AlertCircle,
-  ChevronRight,
-  Filter,
-  Layers,
-  Wrench,
-  ShieldCheck,
-  X,
-  ExternalLink,
-} from 'lucide-react'
-import AdminLayout from './AdminLayout.jsx'
-import { bikeCompanies } from '../../data/bikeData.js'
-import { productsApi } from '../../services/api.js'
-
-// Sample fitment database mapping
-const initialFitmentDb = {
-  'royal-enfield': {
-    'classic-350': [
-      { id: 'fit-1', productId: 'p1', name: 'High-Flow Washable Air Filter', sku: 'MDC-AF-001', category: 'air-filters', type: 'Direct Bolt-On', yearRange: '2021 - 2026 (J-Series)', verified: true },
-      { id: 'fit-2', productId: 'p2', name: 'Sintered Front Brake Pad Set', sku: 'MDC-BP-002', category: 'brake-parts', type: 'Direct Bolt-On', yearRange: '2016 - 2026', verified: true },
-      { id: 'fit-3', productId: 'p6', name: 'High-Temp Engine Oil Filter Set', sku: 'MDC-OF-006', category: 'engine-parts', type: 'OEM Spec Replacement', yearRange: 'All Classic 350', verified: true },
-      { id: 'fit-4', productId: 'p7', name: 'Brass Heavy-Duty Drive Chain', sku: 'MDC-CS-007', category: 'chain-sprocket', type: 'OEM Fitment (520 Pitch)', yearRange: '2021 - 2026', verified: true },
-    ],
-    'hunter-350': [
-      { id: 'fit-5', productId: 'p1', name: 'High-Flow Washable Air Filter', sku: 'MDC-AF-001', category: 'air-filters', type: 'Direct Bolt-On', yearRange: '2022 - 2026', verified: true },
-      { id: 'fit-6', productId: 'p2', name: 'Sintered Front Brake Pad Set', sku: 'MDC-BP-002', category: 'brake-parts', type: 'Direct Bolt-On', yearRange: '2022 - 2026', verified: true },
-    ],
-    'himalayan-450': [
-      { id: 'fit-7', productId: 'p3', name: 'Auxiliary High-Candela LED Fog Lights', sku: 'MDC-LT-003', category: 'lighting', type: 'Crash Guard Bracket Fit', yearRange: '2023 - 2026', verified: true },
-    ],
-  },
-  'ktm': {
-    'duke-390': [
-      { id: 'fit-8', productId: 'p2', name: 'Ceramic Carbon Front Brake Pads', sku: 'MDC-BP-002', category: 'brake-parts', type: 'Track Spec (Bybre Caliper)', yearRange: '2017 - 2026 (Gen 2 & 3)', verified: true },
-      { id: 'fit-9', productId: 'p7', name: 'X-Ring High-Tensile Gold Chain', sku: 'MDC-CS-007', category: 'chain-sprocket', type: 'Performance Spec (520)', yearRange: 'All Duke 390', verified: true },
-      { id: 'fit-10', productId: 'p1', name: 'Washable Performance Air Filter', sku: 'MDC-AF-001', category: 'air-filters', type: 'Direct Airbox Replacement', yearRange: '2017 - 2023', verified: true },
-    ],
-    'rc-390': [
-      { id: 'fit-11', productId: 'p2', name: 'Ceramic Carbon Front Brake Pads', sku: 'MDC-BP-002', category: 'brake-parts', type: 'Track Spec (Bybre Caliper)', yearRange: '2017 - 2026', verified: true },
-    ],
-  },
-  'yamaha': {
-    'r15-v4': [
-      { id: 'fit-12', productId: 'p1', name: 'High-Flow Washable Air Filter', sku: 'MDC-AF-001', category: 'air-filters', type: 'Direct Airbox Fitment', yearRange: '2021 - 2026', verified: true },
-      { id: 'fit-13', productId: 'p2', name: 'Sintered Front Brake Pad Set', sku: 'MDC-BP-002', category: 'brake-parts', type: 'OEM Spec', yearRange: '2021 - 2026', verified: true },
-    ],
-    'mt-15': [
-      { id: 'fit-14', productId: 'p1', name: 'High-Flow Washable Air Filter', sku: 'MDC-AF-001', category: 'air-filters', type: 'Direct Airbox Fitment', yearRange: '2019 - 2026', verified: true },
-    ],
-  },
-}
+import { useState, useEffect, useCallback } from 'react'
+import { Bike, Wrench, Plus, Trash2, Search, ChevronRight, X, RefreshCw } from 'lucide-react'
+import AdminLayout from './AdminLayout'
+import { bikesApi, productsApi, unwrapApiData } from '../../services/api'
 
 export default function AdminFitment() {
-  const [brands, setBrands] = useState(bikeCompanies || [])
-  const [selectedBrand, setSelectedBrand] = useState('royal-enfield')
-  const [selectedModel, setSelectedModel] = useState('classic-350')
-  const [fitmentMap, setFitmentMap] = useState(initialFitmentDb)
+  const [brands, setBrands] = useState([])
+  const [selectedBrandId, setSelectedBrandId] = useState('')
+  const [selectedModelId, setSelectedModelId] = useState('')
+  const [fitments, setFitments] = useState([])
   const [catalogProducts, setCatalogProducts] = useState([])
   const [searchPart, setSearchPart] = useState('')
-  const [categoryFilter, setCategoryFilter] = useState('ALL')
+  const [loadingBrands, setLoadingBrands] = useState(true)
+  const [loadingFitments, setLoadingFitments] = useState(false)
+  const [error, setError] = useState('')
+  const [toastMessage, setToastMessage] = useState('')
+
   const [addModalOpen, setAddModalOpen] = useState(false)
   const [newPartId, setNewPartId] = useState('')
-  const [newPartType, setNewPartType] = useState('Direct Bolt-On')
-  const [newPartYears, setNewPartYears] = useState('2021 - 2026 (All Variants)')
-  const [toastMessage, setToastMessage] = useState('')
+  const [newPartYearFrom, setNewPartYearFrom] = useState('')
+  const [newPartYearTo, setNewPartYearTo] = useState('')
+  const [newPartVariant, setNewPartVariant] = useState('')
+  const [newPartNotes, setNewPartNotes] = useState('Direct Bolt-On')
+  const [saving, setSaving] = useState(false)
 
   function showToast(msg) {
     setToastMessage(msg)
-    setTimeout(() => setToastMessage(''), 4000)
+    setTimeout(() => setToastMessage(''), 3200)
   }
 
-  // Load products for the add modal
+  const loadBootstrap = useCallback(async () => {
+    setLoadingBrands(true)
+    setError('')
+    try {
+      const [brandRaw, prodRaw] = await Promise.all([
+        bikesApi.getBrands(),
+        productsApi.getAdminAll({ limit: 200 }),
+      ])
+      const brandList = unwrapApiData(brandRaw)
+      const prodRes = unwrapApiData(prodRaw)
+      const normalizedBrands = Array.isArray(brandList) ? brandList : []
+      setBrands(normalizedBrands)
+      setCatalogProducts(Array.isArray(prodRes?.items) ? prodRes.items : [])
+      if (normalizedBrands.length > 0 && !selectedBrandId) {
+        const firstBrand = normalizedBrands[0]
+        setSelectedBrandId(firstBrand.dbId || firstBrand.id)
+        const firstModel = firstBrand.models?.[0]
+        if (firstModel) {
+          setSelectedModelId(firstModel.dbId || firstModel.id)
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load fitment bootstrap data', err)
+      setError(err.message || 'Unable to load motorcycle brands and catalog')
+    } finally {
+      setLoadingBrands(false)
+    }
+  }, [selectedBrandId])
+
   useEffect(() => {
-    productsApi.getAll({ limit: 100 }).then((res) => {
-      if (res?.data?.items) setCatalogProducts(res.data.items)
-    }).catch(() => {})
+    loadBootstrap()
+  }, [loadBootstrap])
+
+  const currentBrandObj = brands.find((b) => (b.dbId || b.id) === selectedBrandId) || brands[0] || null
+  const currentModels = currentBrandObj?.models || []
+  const currentModelObj =
+    currentModels.find((m) => (m.dbId || m.id) === selectedModelId) || currentModels[0] || null
+
+  const loadFitments = useCallback(async (modelDbId) => {
+    if (!modelDbId) {
+      setFitments([])
+      return
+    }
+    setLoadingFitments(true)
+    try {
+      const resData = unwrapApiData(await bikesApi.getFitments({ bikeModelId: modelDbId }))
+      const list = Array.isArray(resData?.fitments) ? resData.fitments : Array.isArray(resData) ? resData : []
+      setFitments(list)
+    } catch (err) {
+      console.error('Failed to load fitment mappings', err)
+      setFitments([])
+    } finally {
+      setLoadingFitments(false)
+    }
   }, [])
 
-  const currentBrandObj = brands.find((b) => b.id === selectedBrand) || brands[0]
-  const currentModels = currentBrandObj?.models || [
-    { id: 'classic-350', name: 'Classic 350' },
-    { id: 'hunter-350', name: 'Hunter 350' },
-    { id: 'himalayan-450', name: 'Himalayan 450' },
-  ]
+  useEffect(() => {
+    const targetModelId = currentModelObj?.dbId || currentModelObj?.id
+    if (targetModelId) {
+      loadFitments(targetModelId)
+    }
+  }, [currentModelObj?.dbId, currentModelObj?.id, loadFitments])
 
-  const activeFitmentList = fitmentMap[selectedBrand]?.[selectedModel] || []
-
-  const filteredFitment = activeFitmentList.filter((item) => {
-    const hay = `${item.name} ${item.sku} ${item.category}`.toLowerCase()
-    const matchSearch = !searchPart || hay.includes(searchPart.toLowerCase())
-    const matchCategory = categoryFilter === 'ALL' || item.category === categoryFilter
-    return matchSearch && matchCategory
+  const filteredFitments = fitments.filter((f) => {
+    const q = searchPart.trim().toLowerCase()
+    if (!q) return true
+    return (
+      String(f.productName || '').toLowerCase().includes(q) ||
+      String(f.productBrand || '').toLowerCase().includes(q) ||
+      String(f.notes || '').toLowerCase().includes(q) ||
+      String(f.variant || '').toLowerCase().includes(q)
+    )
   })
 
-  function handleAddFitment(e) {
+  async function handleAddFitment(e) {
     e.preventDefault()
     if (!newPartId) {
       alert('Please select a product from the catalog')
       return
     }
-
-    const prod = catalogProducts.find((p) => p.id === newPartId)
-    const newEntry = {
-      id: `fit-${Date.now()}`,
-      productId: newPartId,
-      name: prod?.name || 'Motorcycle Spare Part',
-      sku: prod?.sku || `MDC-${newPartId}`,
-      category: prod?.category || 'accessories',
-      type: newPartType,
-      yearRange: newPartYears,
-      verified: true,
+    const modelDbId = currentModelObj?.dbId || currentModelObj?.id
+    if (!modelDbId || !currentBrandObj) {
+      alert('Select a valid motorcycle brand and model first')
+      return
     }
 
-    setFitmentMap((prev) => {
-      const brandData = { ...(prev[selectedBrand] || {}) }
-      const modelData = [...(brandData[selectedModel] || [])]
-      modelData.push(newEntry)
-      brandData[selectedModel] = modelData
-      return { ...prev, [selectedBrand]: brandData }
-    })
-
-    showToast(`Added ${newEntry.name} to ${selectedBrand} / ${selectedModel}`)
-    setAddModalOpen(false)
+    setSaving(true)
+    try {
+      await bikesApi.addFitment({
+        productId: newPartId,
+        bikeModelId: modelDbId,
+        brandName: currentBrandObj.name,
+        modelName: currentModelObj.name,
+        yearFrom: newPartYearFrom ? Number(newPartYearFrom) : null,
+        yearTo: newPartYearTo ? Number(newPartYearTo) : null,
+        variant: newPartVariant.trim() || null,
+        notes: newPartNotes.trim() || null,
+      })
+      showToast(`Mapped compatible spare part to ${currentBrandObj.name} ${currentModelObj.name}`)
+      setAddModalOpen(false)
+      setNewPartId('')
+      setNewPartVariant('')
+      await loadFitments(modelDbId)
+    } catch (err) {
+      alert(err.message || 'Failed to register fitment mapping')
+    } finally {
+      setSaving(false)
+    }
   }
 
-  function handleRemoveFitment(id, name) {
-    if (!window.confirm(`Remove fitment compatibility for "${name}"?`)) return
-    setFitmentMap((prev) => {
-      const brandData = { ...(prev[selectedBrand] || {}) }
-      const modelData = (brandData[selectedModel] || []).filter((f) => f.id !== id)
-      brandData[selectedModel] = modelData
-      return { ...prev, [selectedBrand]: brandData }
-    })
-    showToast(`Fitment removed for ${name}`)
+  async function handleRemoveFitment(fitment) {
+    if (!window.confirm(`Remove fitment mapping for "${fitment.productName || 'this part'}"?`)) return
+    try {
+      await bikesApi.deleteFitment(fitment.id)
+      showToast(`Removed fitment for ${fitment.productName || 'part'}`)
+      await loadFitments(currentModelObj?.dbId || currentModelObj?.id)
+    } catch (err) {
+      alert(err.message || 'Failed to delete fitment mapping')
+    }
   }
 
   return (
     <AdminLayout title="Motorcycle Fitment & Compatibility Engine">
-      {/* ── Toast ── */}
       {toastMessage && (
         <div
           style={{
@@ -162,7 +170,13 @@ export default function AdminFitment() {
         </div>
       )}
 
-      {/* ── Hierarchy Breadcrumb Bar ── */}
+      {error && (
+        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
+      {/* Breadcrumb Bar */}
       <div
         style={{
           background: 'rgba(255,255,255,0.03)',
@@ -172,115 +186,139 @@ export default function AdminFitment() {
           marginBottom: '1.5rem',
           display: 'flex',
           alignItems: 'center',
+          justifyContent: 'space-between',
           gap: 10,
           fontSize: '0.85rem',
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--admin-gold)', fontWeight: 700 }}>
-          <Bike size={18} /> Fitment Path:
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--admin-gold)', fontWeight: 700 }}>
+            <Bike size={18} /> Fitment Path:
+          </div>
+          <span style={{ color: '#fff', fontWeight: 700 }}>
+            {currentBrandObj?.name || 'Loading…'}
+          </span>
+          <ChevronRight size={14} color="var(--admin-text-dim)" />
+          <span style={{ color: '#fff', fontWeight: 700 }}>
+            {currentModelObj?.name || 'Select Model'}
+          </span>
+          <ChevronRight size={14} color="var(--admin-text-dim)" />
+          <span style={{ color: 'var(--admin-text-muted)' }}>
+            {fitments.length} Database Fitment Mappings
+          </span>
         </div>
-        <span style={{ color: '#fff', fontWeight: 700 }}>
-          {currentBrandObj?.name || 'Royal Enfield'}
-        </span>
-        <ChevronRight size={14} color="var(--admin-text-dim)" />
-        <span style={{ color: '#fff', fontWeight: 700 }}>
-          {currentModels.find((m) => m.id === selectedModel)?.name || selectedModel}
-        </span>
-        <ChevronRight size={14} color="var(--admin-text-dim)" />
-        <span style={{ color: 'var(--admin-text-muted)' }}>
-          {activeFitmentList.length} Compatible Spares Registered
-        </span>
+
+        <button
+          type="button"
+          className="admin-btn admin-btn-secondary"
+          style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+          onClick={() => loadFitments(currentModelObj?.dbId || currentModelObj?.id)}
+        >
+          <RefreshCw size={14} /> Refresh
+        </button>
       </div>
 
-      {/* ── 3-Column Split Interface ── */}
+      {/* 3-Column Split Interface */}
       <div style={{ display: 'grid', gridTemplateColumns: '240px 240px 1fr', gap: '1.25rem' }}>
-        {/* ── Column 1: Motorcycle Brand ── */}
+        {/* Column 1: Motorcycle Brand */}
         <div className="admin-card" style={{ padding: 16 }}>
           <div className="admin-card-header" style={{ marginBottom: 12, paddingBottom: 8 }}>
             <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--admin-text-dim)' }}>
-              1. Select Brand
+              1. Brand ({brands.length})
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: '65vh', overflowY: 'auto' }}>
-            {brands.map((b) => (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => {
-                  setSelectedBrand(b.id)
-                  const firstModel = b.models?.[0]?.id || 'standard'
-                  setSelectedModel(firstModel)
-                }}
-                style={{
-                  textAlign: 'left',
-                  border: 'none',
-                  background: selectedBrand === b.id ? 'rgba(197, 160, 89, 0.15)' : 'transparent',
-                  borderLeft: selectedBrand === b.id ? '3px solid var(--admin-gold)' : '3px solid transparent',
-                  color: selectedBrand === b.id ? 'var(--admin-gold)' : '#cbd5e1',
-                  padding: '10px 12px',
-                  borderRadius: 6,
-                  fontWeight: selectedBrand === b.id ? 700 : 500,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <span>{b.name}</span>
-                <ChevronRight size={14} opacity={selectedBrand === b.id ? 1 : 0.3} />
-              </button>
-            ))}
+            {loadingBrands ? (
+              <div style={{ color: 'var(--admin-text-dim)', fontSize: '0.8rem', padding: 8 }}>Loading brands…</div>
+            ) : (
+              brands.map((b) => {
+                const id = b.dbId || b.id
+                const active = (currentBrandObj?.dbId || currentBrandObj?.id) === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedBrandId(id)
+                      const nextModel = b.models?.[0]
+                      setSelectedModelId(nextModel ? nextModel.dbId || nextModel.id : '')
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      border: 'none',
+                      background: active ? 'rgba(197, 160, 89, 0.15)' : 'transparent',
+                      borderLeft: active ? '3px solid var(--admin-gold)' : '3px solid transparent',
+                      color: active ? 'var(--admin-gold)' : '#cbd5e1',
+                      padding: '10px 12px',
+                      borderRadius: 6,
+                      fontWeight: active ? 700 : 500,
+                      fontSize: '0.85rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span>{b.name}</span>
+                    <ChevronRight size={14} opacity={active ? 1 : 0.3} />
+                  </button>
+                )
+              })
+            )}
           </div>
         </div>
 
-        {/* ── Column 2: Motorcycle Model ── */}
+        {/* Column 2: Motorcycle Model */}
         <div className="admin-card" style={{ padding: 16 }}>
           <div className="admin-card-header" style={{ marginBottom: 12, paddingBottom: 8 }}>
             <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--admin-text-dim)' }}>
-              2. Select Model
+              2. Model ({currentModels.length})
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: '65vh', overflowY: 'auto' }}>
-            {currentModels.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setSelectedModel(m.id)}
-                style={{
-                  textAlign: 'left',
-                  border: 'none',
-                  background: selectedModel === m.id ? 'rgba(0, 230, 118, 0.12)' : 'transparent',
-                  borderLeft: selectedModel === m.id ? '3px solid #00e676' : '3px solid transparent',
-                  color: selectedModel === m.id ? '#00e676' : '#cbd5e1',
-                  padding: '10px 12px',
-                  borderRadius: 6,
-                  fontWeight: selectedModel === m.id ? 700 : 500,
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <span>{m.name}</span>
-                <ChevronRight size={14} opacity={selectedModel === m.id ? 1 : 0.3} />
-              </button>
-            ))}
+            {currentModels.map((m) => {
+              const id = m.dbId || m.id
+              const active = (currentModelObj?.dbId || currentModelObj?.id) === id
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSelectedModelId(id)}
+                  style={{
+                    textAlign: 'left',
+                    border: 'none',
+                    background: active ? 'rgba(0, 230, 118, 0.12)' : 'transparent',
+                    borderLeft: active ? '3px solid #00e676' : '3px solid transparent',
+                    color: active ? '#00e676' : '#cbd5e1',
+                    padding: '10px 12px',
+                    borderRadius: 6,
+                    fontWeight: active ? 700 : 500,
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}
+                >
+                  <span>{m.name}</span>
+                  <ChevronRight size={14} opacity={active ? 1 : 0.3} />
+                </button>
+              )
+            })}
           </div>
         </div>
 
-        {/* ── Column 3: Compatible Parts List ── */}
+        {/* Column 3: Compatible Parts List */}
         <div className="admin-card">
           <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
               <div className="admin-card-title">
                 <Wrench size={18} color="var(--admin-gold)" />
-                Compatible Spare Parts ({filteredFitment.length})
+                Compatible Spare Parts ({filteredFitments.length})
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)', marginTop: 2 }}>
-                Parts verified to mount on {currentBrandObj?.name} {selectedModel}
+                Parts linked in PostgreSQL for {currentBrandObj?.name} {currentModelObj?.name}
               </div>
             </div>
 
@@ -289,7 +327,7 @@ export default function AdminFitment() {
                 <Search size={14} style={{ position: 'absolute', left: 8, top: 9, color: 'var(--admin-text-dim)' }} />
                 <input
                   type="text"
-                  placeholder="Filter parts..."
+                  placeholder="Filter mapped parts..."
                   className="admin-input"
                   style={{ paddingLeft: 28, fontSize: '0.78rem', height: 32 }}
                   value={searchPart}
@@ -302,6 +340,7 @@ export default function AdminFitment() {
                 className="admin-btn admin-btn-primary"
                 style={{ fontSize: '0.78rem', height: 32 }}
                 onClick={() => setAddModalOpen(true)}
+                disabled={!currentModelObj}
               >
                 <Plus size={14} /> Add Compatible Part
               </button>
@@ -312,48 +351,54 @@ export default function AdminFitment() {
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Part / Name</th>
-                  <th>Category</th>
-                  <th>Fitment Type</th>
-                  <th>Year / Variant</th>
+                  <th>Product</th>
+                  <th>Brand</th>
+                  <th>Years</th>
+                  <th>Variant / Notes</th>
                   <th>Status</th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredFitment.length === 0 ? (
+                {loadingFitments ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '2rem' }}>
+                      Loading database fitment mappings…
+                    </td>
+                  </tr>
+                ) : filteredFitments.length === 0 ? (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '2.5rem' }}>
-                      No compatible parts currently mapped for this bike model.
-                      <div style={{ marginTop: 8 }}>
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn-secondary"
-                          style={{ fontSize: '0.75rem' }}
-                          onClick={() => setAddModalOpen(true)}
-                        >
-                          + Map First Compatible Part
-                        </button>
-                      </div>
+                      No compatible parts mapped in PostgreSQL for this motorcycle model yet.
+                      {catalogProducts.length > 0 && (
+                        <div style={{ marginTop: 10 }}>
+                          <button
+                            type="button"
+                            className="admin-btn admin-btn-secondary"
+                            style={{ fontSize: '0.75rem' }}
+                            onClick={() => setAddModalOpen(true)}
+                          >
+                            + Map First Compatible Part
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ) : (
-                  filteredFitment.map((item) => (
+                  filteredFitments.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#fff' }}>{item.name}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
-                          SKU: {item.sku}
-                        </div>
+                        <div style={{ fontWeight: 700, color: '#fff' }}>{item.productName || item.productId}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>ID: {item.productId}</div>
                       </td>
-                      <td style={{ fontSize: '0.78rem', textTransform: 'capitalize' }}>
-                        {item.category.replace(/-/g, ' ')}
+                      <td style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
+                        {item.productBrand || 'Moto DC'}
                       </td>
                       <td style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--admin-gold)' }}>
-                        {item.type}
+                        {item.yearFrom || item.yearTo ? `${item.yearFrom || 'All'} – ${item.yearTo || 'Present'}` : 'All Years'}
                       </td>
                       <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
-                        {item.yearRange}
+                        {[item.variant, item.notes].filter(Boolean).join(' · ') || 'Direct Fit'}
                       </td>
                       <td>
                         <span className="badge-status active">VERIFIED FIT</span>
@@ -363,7 +408,7 @@ export default function AdminFitment() {
                           type="button"
                           className="admin-btn admin-btn-danger"
                           style={{ padding: '5px 8px', fontSize: '0.72rem' }}
-                          onClick={() => handleRemoveFitment(item.id, item.name)}
+                          onClick={() => handleRemoveFitment(item)}
                           title="Remove compatibility mapping"
                         >
                           <Trash2 size={13} />
@@ -378,7 +423,7 @@ export default function AdminFitment() {
         </div>
       </div>
 
-      {/* ── Add Compatible Part Modal ── */}
+      {/* Add Compatible Part Modal */}
       {addModalOpen && (
         <div
           style={{
@@ -431,7 +476,7 @@ export default function AdminFitment() {
                   TARGET MOTORCYCLE:
                 </span>
                 <div style={{ fontWeight: 800, color: '#00e676', fontSize: '0.9rem' }}>
-                  {currentBrandObj?.name} · {selectedModel}
+                  {currentBrandObj?.name} · {currentModelObj?.name}
                 </div>
               </div>
 
@@ -449,42 +494,72 @@ export default function AdminFitment() {
                   <option value="">-- Choose Spare Part from Catalog --</option>
                   {catalogProducts.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku || `MDC-${p.id}`}) — ₹{p.price}
+                      {p.name} ({p.sku || String(p.id).slice(0, 8)}) — ₹{Number(p.price || 0).toLocaleString('en-IN')}
                     </option>
                   ))}
                 </select>
               </div>
 
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>
+                    Year From (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="1980"
+                    max="2035"
+                    placeholder="e.g. 2021"
+                    className="admin-input"
+                    value={newPartYearFrom}
+                    onChange={(e) => setNewPartYearFrom(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>
+                    Year To (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min="1980"
+                    max="2035"
+                    placeholder="e.g. 2026"
+                    className="admin-input"
+                    value={newPartYearTo}
+                    onChange={(e) => setNewPartYearTo(e.target.value)}
+                  />
+                </div>
+              </div>
+
               <div style={{ marginBottom: 14 }}>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>
-                  Fitment Classification *
+                  Variant (Optional)
                 </label>
-                <select
-                  className="admin-select"
-                  value={newPartType}
-                  onChange={(e) => setNewPartType(e.target.value)}
-                  style={{ width: '100%' }}
-                >
-                  <option value="Direct Bolt-On">Direct Bolt-On (OEM Replacement)</option>
-                  <option value="Performance Upgrade">Performance Upgrade Spec</option>
-                  <option value="Track Spec">Track Spec (Bybre / Brembo Fit)</option>
-                  <option value="Crash Guard Bracket Required">Crash Guard Bracket Required</option>
-                  <option value="Universal With Adapter">Universal With Adapter</option>
-                </select>
+                <input
+                  type="text"
+                  placeholder="e.g. ABS / Reborn / BS6"
+                  className="admin-input"
+                  value={newPartVariant}
+                  onChange={(e) => setNewPartVariant(e.target.value)}
+                />
               </div>
 
               <div style={{ marginBottom: 20 }}>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>
-                  Applicable Years & Variants
+                  Fitment Classification / Notes
                 </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 2021 - 2026 (J-Series Reborn)"
-                  className="admin-input"
-                  value={newPartYears}
-                  onChange={(e) => setNewPartYears(e.target.value)}
-                  required
-                />
+                <select
+                  className="admin-select"
+                  value={newPartNotes}
+                  onChange={(e) => setNewPartNotes(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="Direct Bolt-On">Direct Bolt-On (OEM Replacement)</option>
+                  <option value="Performance Upgrade">Performance Upgrade Spec</option>
+                  <option value="Track Spec">Track Spec</option>
+                  <option value="Bracket Required">Bracket / Adapter Required</option>
+                  <option value="Universal Fit">Universal Fit</option>
+                </select>
               </div>
 
               <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
@@ -495,8 +570,8 @@ export default function AdminFitment() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="admin-btn admin-btn-primary">
-                  Register Compatibility
+                <button type="submit" className="admin-btn admin-btn-primary" disabled={saving}>
+                  {saving ? 'Saving…' : 'Register Compatibility'}
                 </button>
               </div>
             </form>

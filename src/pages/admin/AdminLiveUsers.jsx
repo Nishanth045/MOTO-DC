@@ -1,179 +1,169 @@
-import { useState, useEffect } from 'react'
-import {
-  Radio,
-  Users,
-  MapPin,
-  Clock,
-  Globe,
-  Monitor,
-  Activity,
-  RefreshCw,
-} from 'lucide-react'
-import AdminLayout from './AdminLayout.jsx'
-import { subscribeLiveUsers } from '../../services/socket.js'
-import { analyticsApi } from '../../services/api.js'
+import { useState, useEffect, useCallback } from 'react'
+import { Activity, Clock, ShieldCheck, RefreshCw, Users } from 'lucide-react'
+import AdminLayout from './AdminLayout'
+import { usersApi, settingsApi, unwrapApiData } from '../../services/api'
 
 export default function AdminLiveUsers() {
-  const [liveUsers, setLiveUsers] = useState([])
-  const [liveCount, setLiveCount] = useState(0)
-  const [lastPing, setLastPing] = useState(new Date().toLocaleTimeString())
+  const [users, setUsers] = useState([])
+  const [auditLogs, setAuditLogs] = useState([])
   const [loading, setLoading] = useState(true)
+  const [lastSync, setLastSync] = useState(new Date().toLocaleTimeString())
 
-  async function fetchLiveUsersHttp() {
+  const loadActivity = useCallback(async () => {
+    setLoading(true)
     try {
-      const res = await analyticsApi.getLiveUsers()
-      if (res?.data?.users) {
-        setLiveUsers(res.data.users)
-        setLiveCount(res.data.count)
-        setLastPing(new Date().toLocaleTimeString())
-      }
+      const [userRaw, auditRaw] = await Promise.all([
+        usersApi.getAll({ limit: 50 }),
+        settingsApi.getAuditLogs().catch(() => ({ items: [] })),
+      ])
+      const userRes = unwrapApiData(userRaw)
+      const auditRes = unwrapApiData(auditRaw)
+      setUsers(Array.isArray(userRes?.items) ? userRes.items : Array.isArray(userRes) ? userRes : [])
+      setAuditLogs(Array.isArray(auditRes?.items) ? auditRes.items : Array.isArray(auditRes) ? auditRes : [])
+      setLastSync(new Date().toLocaleTimeString())
     } catch (err) {
-      console.error(err)
+      console.error('Failed to load activity monitor', err)
     } finally {
       setLoading(false)
     }
-  }
-
-  useEffect(() => {
-    fetchLiveUsersHttp()
-
-    // Real-time socket stream
-    const unsubscribe = subscribeLiveUsers((data) => {
-      if (data?.users) {
-        setLiveUsers(data.users)
-        setLiveCount(data.count)
-        setLastPing(new Date().toLocaleTimeString())
-        setLoading(false)
-      }
-    })
-
-    return () => unsubscribe()
   }, [])
 
+  useEffect(() => {
+    loadActivity()
+    const timer = setInterval(loadActivity, 30000)
+    return () => clearInterval(timer)
+  }, [loadActivity])
+
+  const recentlySignedIn = users
+    .filter((u) => u.lastLoginAt)
+    .sort((a, b) => new Date(b.lastLoginAt) - new Date(a.lastLoginAt))
+
   return (
-    <AdminLayout title="Real-Time Live Users Telemetry">
-      {/* ── Status Banner ── */}
-      <div className="admin-card" style={{ padding: '1.25rem', background: 'linear-gradient(90deg, rgba(0, 230, 118, 0.08) 0%, rgba(18, 24, 38, 0.7) 100%)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{
-              width: 48,
-              height: 48,
-              borderRadius: '50%',
-              background: 'var(--admin-green-glow)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '1px solid rgba(0, 230, 118, 0.4)',
-            }}>
-              <Radio size={24} color="var(--admin-green)" />
+    <AdminLayout title="Customer Activity & Security Monitor">
+      <div
+        className="admin-card"
+        style={{
+          background: 'rgba(16, 185, 129, 0.06)',
+          border: '1px solid rgba(16, 185, 129, 0.25)',
+          padding: '1rem 1.25rem',
+          marginBottom: '1.5rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '1rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Activity size={20} color="#00e676" />
+          <div>
+            <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.95rem' }}>
+              Database-Backed Session & Audit Monitor
             </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="pulse-dot" />
-                <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: '#fff' }}>
-                  {liveCount} Active {liveCount === 1 ? 'Rider' : 'Riders'} Online
-                </h2>
-              </div>
-              <p style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)', margin: '4px 0 0 0' }}>
-                Streaming live socket heartbeats (updated every ~20s). Last heartbeat broadcast: {lastPing}
-              </p>
+            <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
+              Auto-refreshes every 30s from Supabase PostgreSQL · Last sync: {lastSync}
             </div>
           </div>
-
-          <button
-            type="button"
-            className="admin-btn admin-btn-secondary"
-            onClick={fetchLiveUsersHttp}
-            style={{ fontSize: '0.78rem' }}
-          >
-            <RefreshCw size={14} /> Force Sync
-          </button>
         </div>
+        <button type="button" className="admin-btn admin-btn-secondary" onClick={loadActivity}>
+          <RefreshCw size={14} /> Refresh Now
+        </button>
       </div>
 
-      {/* ── Live Users Table ── */}
-      <div className="admin-card">
+      {/* Recent Sign-Ins Table */}
+      <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
         <div className="admin-card-header">
           <div className="admin-card-title">
-            <Activity size={18} color="var(--admin-green)" />
-            Active Session Stream ({liveUsers.length})
+            <Users size={18} color="var(--admin-gold)" />
+            Recent User Sign-Ins ({recentlySignedIn.length})
           </div>
-          <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
-            Timeout threshold: 60s inactivity
-          </span>
         </div>
-
         <div className="admin-table-container">
           <table className="admin-table">
             <thead>
               <tr>
-                <th>User / Rider</th>
-                <th>Current Page</th>
-                <th>Approximate Location</th>
-                <th>Session Duration</th>
-                <th>IP Address</th>
-                <th>Last Ping</th>
+                <th>Account</th>
+                <th>Role</th>
                 <th>Status</th>
+                <th>Last Authenticated</th>
+                <th>Orders</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--admin-text-dim)' }}>
-                    Connecting to telemetry socket…
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '1.75rem', color: 'var(--admin-text-dim)' }}>
+                    Loading account activity…
                   </td>
                 </tr>
-              ) : liveUsers.length === 0 ? (
+              ) : recentlySignedIn.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--admin-text-dim)' }}>
-                    No riders currently detected online.
+                  <td colSpan={5} style={{ textAlign: 'center', padding: '1.75rem', color: 'var(--admin-text-dim)' }}>
+                    No authenticated sign-ins recorded yet.
                   </td>
                 </tr>
               ) : (
-                liveUsers.map((u, idx) => (
-                  <tr key={u.session_id || idx}>
+                recentlySignedIn.map((u) => (
+                  <tr key={u.id}>
                     <td>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{u.username}</div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>{u.email}</div>
+                      <div style={{ fontWeight: 700, color: '#fff' }}>{u.name || 'Rider'}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>{u.email}</div>
                     </td>
+                    <td><span className="badge-status active">{u.role}</span></td>
                     <td>
-                      <code style={{
-                        color: 'var(--admin-gold)',
-                        background: 'rgba(255,255,255,0.04)',
-                        padding: '3px 8px',
-                        borderRadius: 4,
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                      }}>
-                        {u.current_page || '/'}
-                      </code>
-                    </td>
-                    <td>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: 'var(--admin-text-main)' }}>
-                        <MapPin size={13} color="var(--admin-blue)" />
-                        {u.city || 'Chennai'}, {u.state || 'Tamil Nadu'}
+                      <span className={`badge-status ${u.status === 'SUSPENDED' ? 'cancelled' : 'active'}`}>
+                        {u.status || 'ACTIVE'}
                       </span>
                     </td>
                     <td>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontWeight: 700, color: '#fff' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
                         <Clock size={13} color="var(--admin-gold)" />
-                        {u.durationFormatted || '00:45'}
+                        {new Date(u.lastLoginAt).toLocaleString('en-IN')}
                       </span>
                     </td>
-                    <td>
-                      <code style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
-                        {u.ip_address || '127.0.0.1'}
-                      </code>
+                    <td style={{ fontWeight: 700 }}>{u._count?.orders ?? 0}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Admin Audit Logs */}
+      <div className="admin-card">
+        <div className="admin-card-header">
+          <div className="admin-card-title">
+            <ShieldCheck size={18} color="var(--admin-blue)" />
+            Recent Administrative Actions ({auditLogs.length})
+          </div>
+        </div>
+        <div className="admin-table-container">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Target</th>
+              </tr>
+            </thead>
+            <tbody>
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={4} style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--admin-text-dim)' }}>
+                    No audit events logged yet.
+                  </td>
+                </tr>
+              ) : (
+                auditLogs.slice(0, 25).map((log) => (
+                  <tr key={log.id}>
+                    <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                      {new Date(log.createdAt).toLocaleString('en-IN')}
                     </td>
-                    <td style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
-                      {new Date(u.last_activity).toLocaleTimeString()}
-                    </td>
-                    <td>
-                      <span className="badge-status active">
-                        <span className="pulse-dot" /> LIVE
-                      </span>
-                    </td>
+                    <td style={{ fontWeight: 600 }}>{log.actorEmail || 'System'}</td>
+                    <td><span className="badge-status active">{log.action}</span></td>
+                    <td style={{ fontSize: '0.78rem' }}>{log.entityType} {log.entityId || ''}</td>
                   </tr>
                 ))
               )}

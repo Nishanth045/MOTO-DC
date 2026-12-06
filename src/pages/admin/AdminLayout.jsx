@@ -38,12 +38,7 @@ export default function AdminLayout({ children, title = 'Dashboard' }) {
   }
 
   useEffect(() => {
-    const unsubscribe = subscribeLiveUsers((data) => {
-      if (data && typeof data.count === 'number') {
-        setLiveCount(data.count)
-      }
-    })
-    return () => unsubscribe()
+    // Live socket heartbeat disabled when running pure REST API mode
   }, [])
 
   async function handleLogout() {

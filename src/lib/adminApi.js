@@ -5,7 +5,9 @@
  * The OTP is entered by the admin from their email — never returned by the API.
  */
 
-const API = import.meta.env.VITE_API_URL || ''
+import { API_ORIGIN } from './apiOrigin.js'
+
+const API = API_ORIGIN
 
 // ─── Token helpers ────────────────────────────────────────────────────────────
 

@@ -1,140 +1,118 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
-  Users,
   Search,
   Shield,
-  ShieldAlert,
-  UserCheck,
-  UserX,
-  History,
-  Activity,
-  X,
+  Ban,
   CheckCircle,
+  Eye,
+  X,
+  RefreshCw,
 } from 'lucide-react'
-import AdminLayout from './AdminLayout.jsx'
-import { usersApi } from '../../services/api.js'
+import AdminLayout from './AdminLayout'
+import { usersApi, unwrapApiData } from '../../services/api'
 
 export default function AdminUsers() {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [toastMessage, setToastMessage] = useState('')
 
-  // Modals
-  const [activeModal, setActiveModal] = useState(null) // 'sessions' | 'history' | 'role'
+  const [activeModal, setActiveModal] = useState(null) // 'role' | 'detail'
   const [selectedUser, setSelectedUser] = useState(null)
-  const [userSessions, setUserSessions] = useState([])
-  const [userLogs, setUserLogs] = useState([])
-  const [modalLoading, setModalLoading] = useState(false)
+  const [userDetail, setUserDetail] = useState(null)
   const [selectedRole, setSelectedRole] = useState('CUSTOMER')
+  const [modalLoading, setModalLoading] = useState(false)
 
   function showToast(msg) {
     setToastMessage(msg)
-    setTimeout(() => setToastMessage(''), 4000)
+    setTimeout(() => setToastMessage(''), 3200)
   }
 
-  async function loadUsers() {
+  const loadUsers = useCallback(async () => {
+    setLoading(true)
+    setError('')
     try {
-      setLoading(true)
-      const res = await usersApi.getAll({
+      const res = unwrapApiData(await usersApi.getAll({
+        limit: 100,
         search: search.trim() || undefined,
-        role: roleFilter,
-        status: statusFilter,
-        limit: 50,
-      })
-      if (res?.data) {
-        setUsers(res.data.items || [])
-      }
+      }))
+      const list = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : []
+      setUsers(list)
     } catch (err) {
       console.error('Failed to load users', err)
+      setError(err.message || 'Unable to load customers')
     } finally {
       setLoading(false)
     }
-  }
+  }, [search])
 
   useEffect(() => {
     loadUsers()
-  }, [roleFilter, statusFilter])
+  }, [loadUsers])
 
-  function handleSearchSubmit(e) {
-    e.preventDefault()
-    loadUsers()
-  }
+  const filteredUsers = users.filter((u) => {
+    const matchRole = roleFilter === 'ALL' || u.role === roleFilter
+    const matchStatus = statusFilter === 'ALL' || (u.status || 'ACTIVE') === statusFilter
+    return matchRole && matchStatus
+  })
 
   async function handleStatusChange(user, newStatus) {
     try {
-      await usersApi.updateStatus(user.user_id, newStatus)
-      showToast(`User ${user.username} status set to ${newStatus}`)
-      loadUsers()
+      await usersApi.updateStatus(user.id, newStatus)
+      showToast(`User ${user.name || user.email} status set to ${newStatus}`)
+      await loadUsers()
     } catch (err) {
-      alert(err.message)
+      alert(err.message || 'Failed to update status')
     }
-  }
-
-  async function handleOpenRoleModal(user) {
-    setSelectedUser(user)
-    setSelectedRole(user.role)
-    setActiveModal('role')
   }
 
   async function handleSaveRole() {
+    if (!selectedUser) return
     try {
-      await usersApi.updateRole(selectedUser.user_id, selectedRole)
-      showToast(`Role updated to ${selectedRole}`)
+      await usersApi.updateRole(selectedUser.id, selectedRole)
+      showToast(`User ${selectedUser.name || selectedUser.email} role promoted to ${selectedRole}`)
       setActiveModal(null)
-      loadUsers()
+      await loadUsers()
     } catch (err) {
-      alert(err.message)
+      alert(err.message || 'Failed to update role')
     }
   }
 
-  async function handleOpenSessions(user) {
+  async function handleOpenDetail(user) {
     setSelectedUser(user)
-    setActiveModal('sessions')
+    setUserDetail(null)
+    setActiveModal('detail')
     setModalLoading(true)
     try {
-      const res = await usersApi.getSessions(user.user_id)
-      setUserSessions(res?.data || [])
+      const full = unwrapApiData(await usersApi.getById(user.id))
+      setUserDetail(full)
     } catch (err) {
-      console.error(err)
-    } finally {
-      setModalLoading(false)
-    }
-  }
-
-  async function handleOpenHistory(user) {
-    setSelectedUser(user)
-    setActiveModal('history')
-    setModalLoading(true)
-    try {
-      const res = await usersApi.getLoginHistory(user.user_id)
-      setUserLogs(res?.data || [])
-    } catch (err) {
-      console.error(err)
+      console.error('Failed to fetch user detail', err)
     } finally {
       setModalLoading(false)
     }
   }
 
   return (
-    <AdminLayout title="User & Security Management">
+    <AdminLayout title="Customer & Access Management">
       {toastMessage && (
         <div style={{
           position: 'fixed',
-          top: '20px',
-          right: '20px',
+          top: 20,
+          right: 20,
           zIndex: 1000,
-          background: 'linear-gradient(135deg, #1e293b, #0f172a)',
+          background: '#0f172a',
           border: '1px solid var(--admin-gold)',
           color: '#fff',
           padding: '12px 20px',
-          borderRadius: '8px',
+          borderRadius: 8,
           boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
           display: 'flex',
           alignItems: 'center',
-          gap: '10px',
+          gap: 10,
           fontWeight: 600,
           fontSize: '0.85rem',
         }}>
@@ -143,48 +121,45 @@ export default function AdminUsers() {
         </div>
       )}
 
+      {error && (
+        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
       {/* Filter Bar */}
       <div className="admin-card" style={{ padding: '1.25rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: '1 1 300px' }}>
-            <div style={{ position: 'relative', width: '100%' }}>
-              <input
-                type="text"
-                className="admin-input"
-                style={{ width: '100%', paddingLeft: '2.4rem' }}
-                placeholder="Search by username or email..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <Search size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--admin-text-dim)' }} />
-            </div>
-            <button type="submit" className="admin-btn admin-btn-secondary">
-              Search
-            </button>
-          </form>
+          <div style={{ position: 'relative', flex: '1 1 280px' }}>
+            <Search size={16} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--admin-text-dim)' }} />
+            <input
+              type="text"
+              className="admin-input"
+              style={{ width: '100%', paddingLeft: '2.4rem' }}
+              placeholder="Search by name or email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
 
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
-            <select
-              className="admin-select"
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-            >
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <select className="admin-select" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
               <option value="ALL">All Roles</option>
               <option value="CUSTOMER">Customer</option>
               <option value="MANAGER">Manager</option>
               <option value="ADMIN">Admin</option>
+              <option value="SUPER_ADMIN">Super Admin</option>
             </select>
 
-            <select
-              className="admin-select"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
+            <select className="admin-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               <option value="ALL">All Statuses</option>
               <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
               <option value="SUSPENDED">Suspended</option>
             </select>
+
+            <button type="button" className="admin-btn admin-btn-secondary" onClick={loadUsers}>
+              <RefreshCw size={15} />
+            </button>
           </div>
         </div>
       </div>
@@ -195,11 +170,11 @@ export default function AdminUsers() {
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Username</th>
-                <th>Email Address</th>
+                <th>Customer / Account</th>
                 <th>Role</th>
                 <th>Status</th>
-                <th>Registered</th>
+                <th>Orders</th>
+                <th>Addresses</th>
                 <th>Last Login</th>
                 <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
@@ -208,113 +183,106 @@ export default function AdminUsers() {
               {loading ? (
                 <tr>
                   <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--admin-text-dim)' }}>
-                    Loading user records…
+                    Loading users…
                   </td>
                 </tr>
-              ) : users.length === 0 ? (
+              ) : filteredUsers.length === 0 ? (
                 <tr>
                   <td colSpan={7} style={{ textAlign: 'center', padding: '2rem', color: 'var(--admin-text-dim)' }}>
-                    No users found matching filters.
+                    No users found matching criteria.
                   </td>
                 </tr>
               ) : (
-                users.map((u) => (
-                  <tr key={u.user_id}>
-                    <td>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{u.username}</div>
-                    </td>
-                    <td>{u.email}</td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenRoleModal(u)}
-                        style={{
-                          background: u.role === 'ADMIN' ? 'var(--admin-gold-glow)' : 'rgba(255,255,255,0.05)',
-                          border: `1px solid ${u.role === 'ADMIN' ? 'var(--admin-gold)' : 'var(--admin-border-subtle)'}`,
-                          color: u.role === 'ADMIN' ? 'var(--admin-gold)' : '#fff',
-                          borderRadius: 4,
-                          padding: '3px 8px',
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                        title="Click to change role"
-                      >
-                        {u.role}
-                      </button>
-                    </td>
-                    <td>
-                      <span className={`badge-status ${(u.account_status || 'ACTIVE').toLowerCase()}`}>
-                        {u.account_status || 'ACTIVE'}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
-                      {u.registration_date ? new Date(u.registration_date).toLocaleDateString('en-IN') : 'N/A'}
-                    </td>
-                    <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
-                      {u.last_login_at ? new Date(u.last_login_at).toLocaleString('en-IN') : 'Never'}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <div style={{ display: 'inline-flex', gap: '0.35rem' }}>
-                        {u.account_status === 'ACTIVE' ? (
+                filteredUsers.map((u) => {
+                  const status = u.status || 'ACTIVE'
+                  return (
+                    <tr key={u.id}>
+                      <td>
+                        <div style={{ fontWeight: 700, color: '#fff' }}>{u.name || 'Rider'}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>{u.email}</div>
+                        {u.phone && <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>{u.phone}</div>}
+                      </td>
+                      <td>
+                        <span className={`badge-status ${u.role === 'CUSTOMER' ? 'inactive' : 'active'}`}>
+                          {u.role}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`badge-status ${status === 'ACTIVE' ? 'active' : 'cancelled'}`}>
+                          {status}
+                        </span>
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{u._count?.orders ?? 0}</td>
+                      <td>{u._count?.addresses ?? 0}</td>
+                      <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                        {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('en-IN') : 'Never'}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
                           <button
                             type="button"
                             className="admin-btn admin-btn-secondary"
-                            style={{ padding: '5px 8px', color: 'var(--admin-red)' }}
-                            title="Deactivate User"
-                            onClick={() => handleStatusChange(u, 'INACTIVE')}
+                            style={{ padding: '5px 8px' }}
+                            title="View Orders & Addresses"
+                            onClick={() => handleOpenDetail(u)}
                           >
-                            <UserX size={14} />
+                            <Eye size={14} />
                           </button>
-                        ) : (
                           <button
                             type="button"
                             className="admin-btn admin-btn-secondary"
-                            style={{ padding: '5px 8px', color: 'var(--admin-green)' }}
-                            title="Activate User"
-                            onClick={() => handleStatusChange(u, 'ACTIVE')}
+                            style={{ padding: '5px 8px' }}
+                            title="Change Role"
+                            onClick={() => {
+                              setSelectedUser(u)
+                              setSelectedRole(u.role)
+                              setActiveModal('role')
+                            }}
                           >
-                            <UserCheck size={14} />
+                            <Shield size={14} />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn-secondary"
-                          style={{ padding: '5px 8px' }}
-                          title="View Live & Past Sessions"
-                          onClick={() => handleOpenSessions(u)}
-                        >
-                          <Activity size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-btn admin-btn-secondary"
-                          style={{ padding: '5px 8px' }}
-                          title="View Login Audit History"
-                          onClick={() => handleOpenHistory(u)}
-                        >
-                          <History size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {status === 'ACTIVE' ? (
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-danger"
+                              style={{ padding: '5px 8px' }}
+                              title="Suspend Account"
+                              onClick={() => handleStatusChange(u, 'SUSPENDED')}
+                            >
+                              <Ban size={14} />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="admin-btn admin-btn-secondary"
+                              style={{ padding: '5px 8px', color: '#00e676' }}
+                              title="Activate Account"
+                              onClick={() => handleStatusChange(u, 'ACTIVE')}
+                            >
+                              <CheckCircle size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* ── Role Modal ── */}
+      {/* Role Modal */}
       {activeModal === 'role' && selectedUser && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 400 }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
+          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 420 }}>
             <h3 style={{ margin: '0 0 16px 0', fontSize: '1.1rem', fontWeight: 800 }}>
-              Change Role: {selectedUser.username}
+              Change Role: {selectedUser.name || selectedUser.email}
             </h3>
             <div style={{ marginBottom: 20 }}>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 8 }}>
-                Select Privilege Level:
+                Privilege Level:
               </label>
               <select
                 className="admin-select"
@@ -322,9 +290,10 @@ export default function AdminUsers() {
                 value={selectedRole}
                 onChange={(e) => setSelectedRole(e.target.value)}
               >
-                <option value="CUSTOMER">CUSTOMER (Standard Storefront Rider)</option>
-                <option value="MANAGER">MANAGER (Catalog & Inventory Specialist)</option>
-                <option value="ADMIN">ADMIN (Full Root System Authority)</option>
+                <option value="CUSTOMER">CUSTOMER (Standard Storefront)</option>
+                <option value="MANAGER">MANAGER (Catalog & Inventory)</option>
+                <option value="ADMIN">ADMIN (Full Operations)</option>
+                <option value="SUPER_ADMIN">SUPER_ADMIN (System Authority)</option>
               </select>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -335,97 +304,68 @@ export default function AdminUsers() {
         </div>
       )}
 
-      {/* ── Sessions Modal ── */}
-      {activeModal === 'sessions' && selectedUser && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
-          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 700, maxHeight: '80vh', overflowY: 'auto' }}>
+      {/* Detail Modal */}
+      {activeModal === 'detail' && selectedUser && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
+          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 700, maxHeight: '85vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>
-                Sessions for {selectedUser.username} ({selectedUser.email})
+                {selectedUser.name || 'Customer'} ({selectedUser.email})
               </h3>
               <button type="button" onClick={() => setActiveModal(null)} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}>
                 <X size={18} />
               </button>
             </div>
-            {modalLoading ? (
-              <p>Loading sessions…</p>
-            ) : userSessions.length === 0 ? (
-              <p style={{ color: 'var(--admin-text-dim)' }}>No session history recorded.</p>
-            ) : (
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Current Page</th>
-                    <th>IP / Location</th>
-                    <th>Last Activity</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {userSessions.map((s, idx) => (
-                    <tr key={s.session_id || idx}>
-                      <td><code>{s.current_page}</code></td>
-                      <td>{s.ip_address} ({s.city || 'India'})</td>
-                      <td>{new Date(s.last_activity).toLocaleTimeString()}</td>
-                      <td>
-                        <span className={`badge-status ${s.is_active ? 'active' : 'inactive'}`}>
-                          {s.is_active ? 'ACTIVE' : 'EXPIRED'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-      )}
 
-      {/* ── Login History Modal ── */}
-      {activeModal === 'history' && selectedUser && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
-          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 700, maxHeight: '80vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>
-                Login Audit Trail for {selectedUser.username}
-              </h3>
-              <button type="button" onClick={() => setActiveModal(null)} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}>
-                <X size={18} />
-              </button>
-            </div>
             {modalLoading ? (
-              <p>Loading login audit…</p>
-            ) : userLogs.length === 0 ? (
-              <p style={{ color: 'var(--admin-text-dim)' }}>No login logs found.</p>
+              <p>Loading profile details…</p>
+            ) : !userDetail ? (
+              <p style={{ color: 'var(--admin-text-dim)' }}>Could not load extended details.</p>
             ) : (
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Timestamp</th>
-                    <th>Status</th>
-                    <th>IP Address</th>
-                    <th>Device User Agent</th>
-                    <th>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {userLogs.map((l, idx) => (
-                    <tr key={l.login_id || idx}>
-                      <td>{new Date(l.login_time).toLocaleString()}</td>
-                      <td>
-                        <span className={`badge-status ${l.login_status.toLowerCase()}`}>
-                          {l.login_status}
-                        </span>
-                      </td>
-                      <td>{l.ip_address}</td>
-                      <td style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {l.user_agent}
-                      </td>
-                      <td style={{ color: 'var(--admin-red)', fontSize: '0.75rem' }}>{l.failure_reason || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <>
+                <h4 style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--admin-gold)', marginBottom: 8 }}>
+                  Saved Addresses ({userDetail.addresses?.length || 0})
+                </h4>
+                {userDetail.addresses?.length ? (
+                  <div style={{ display: 'grid', gap: 8, marginBottom: 18 }}>
+                    {userDetail.addresses.map((a) => (
+                      <div key={a.id} style={{ background: 'rgba(255,255,255,0.03)', padding: 10, borderRadius: 6, fontSize: '0.8rem' }}>
+                        <strong>{a.label || 'Address'}</strong> — {a.line1}, {a.city}, {a.state} {a.postalCode}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ color: 'var(--admin-text-dim)', fontSize: '0.8rem', marginBottom: 16 }}>No saved addresses.</p>
+                )}
+
+                <h4 style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--admin-gold)', marginBottom: 8 }}>
+                  Recent Orders ({userDetail.orders?.length || 0})
+                </h4>
+                {userDetail.orders?.length ? (
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Order #</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                        <th style={{ textAlign: 'right' }}>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {userDetail.orders.map((o) => (
+                        <tr key={o.id}>
+                          <td style={{ fontWeight: 700 }}>{o.number}</td>
+                          <td>{new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
+                          <td><span className={`badge-status ${String(o.status).toLowerCase()}`}>{o.status}</span></td>
+                          <td style={{ textAlign: 'right', color: 'var(--admin-gold)', fontWeight: 700 }}>₹{Number(o.total || 0).toLocaleString('en-IN')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p style={{ color: 'var(--admin-text-dim)', fontSize: '0.8rem' }}>No orders placed yet.</p>
+                )}
+              </>
             )}
           </div>
         </div>

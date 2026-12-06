@@ -1,110 +1,197 @@
 /**
  * email.service.js — Transactional email delivery via Nodemailer SMTP.
  *
- * In development (SMTP not configured), OTPs are printed to the server
- * console instead of being emailed. The OTP is NEVER returned to the
- * frontend — not even in development.
- *
- * Required env vars (all optional in dev):
- *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM
+ * Security guarantees:
+ *   - OTP codes are NEVER returned in HTTP responses.
+ *   - OTP codes are NEVER written to console/server logs.
+ *   - In NODE_ENV === 'test' (isTestEnvironment), an in-memory capture outbox intercepts
+ *     outbound messages so automated tests can read the emailed OTP and simulate failures.
+ *   - Outside test mode, missing/failing SMTP raises OTP_DELIVERY_FAILED (HTTP 503)
+ *     instead of pretending an OTP was sent.
  */
 
 import nodemailer from 'nodemailer'
-import { env } from '../config/environment.js'
-
-// ─── Transporter (lazy-initialised) ──────────────────────────────────────────
+import { env, isTestEnvironment } from '../config/environment.js'
 
 let _transporter = null
+let _transporterKey = ''
+let _testSmtpTransport = null
+const testOtpCapture = new Map()
+const testMailOutbox = []
+let _simulateDeliveryFailure = false
+
+export function isSmtpConfigured() {
+    return Boolean(
+        String(env.SMTP_HOST || '').trim() &&
+        String(env.SMTP_USER || '').trim() &&
+        String(env.SMTP_PASS || '').trim()
+    )
+}
+
+export function setTestSmtpTransport(transport) {
+    if (isTestEnvironment) {
+        _testSmtpTransport = transport || null
+    }
+}
+
+export function setTestOtpDeliveryFailure(shouldFail) {
+    if (isTestEnvironment) {
+        _simulateDeliveryFailure = Boolean(shouldFail)
+    }
+}
+
+export function isTestOtpDeliveryFailing() {
+    return isTestEnvironment && _simulateDeliveryFailure
+}
+
+export function getCapturedTestEmails() {
+    if (!isTestEnvironment) return []
+    return [...testMailOutbox]
+}
+
+export function clearCapturedTestEmails() {
+    if (isTestEnvironment) {
+        testMailOutbox.length = 0
+        testOtpCapture.clear()
+        _simulateDeliveryFailure = false
+        _testSmtpTransport = null
+    }
+}
+
+export function getCapturedTestOtp(identity) {
+    if (!isTestEnvironment) return null
+    return testOtpCapture.get(identity) || null
+}
+
+export function setCapturedTestOtp(identity, code, meta = {}) {
+    if (!isTestEnvironment) return
+    testOtpCapture.set(identity, code)
+    testMailOutbox.push({
+        captureKey: identity,
+        to: meta.to || identity,
+        channel: meta.channel || 'email',
+        subject: meta.subject || 'Moto DC Verification Code',
+        text: meta.text || '',
+        html: meta.html || '',
+        otp: code,
+        purpose: meta.purpose || 'SIGN_IN',
+        capturedAt: new Date().toISOString(),
+    })
+}
 
 function getTransporter() {
-    if (_transporter) return _transporter
+    if (isTestEnvironment && _testSmtpTransport) {
+        return _testSmtpTransport
+    }
 
-    if (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS) {
-        // Dev mode — use nodemailer's built-in Ethereal preview if no SMTP configured
+    if (!isSmtpConfigured()) {
+        _transporter = null
+        _transporterKey = ''
         return null
     }
 
+    const host = String(env.SMTP_HOST).trim()
+    const user = String(env.SMTP_USER).trim()
+    const pass = String(env.SMTP_PASS)
+    const configKey = `${host}:${env.SMTP_PORT}:${user}:${pass}`
+
+    if (_transporter && _transporterKey === configKey) {
+        return _transporter
+    }
+
     _transporter = nodemailer.createTransport({
-        host: env.SMTP_HOST,
+        host,
         port: env.SMTP_PORT,
-        secure: env.SMTP_PORT === 465, // true for SSL, false for STARTTLS
+        secure: Number(env.SMTP_PORT) === 465,
         auth: {
-            user: env.SMTP_USER,
-            pass: env.SMTP_PASS,
+            user,
+            pass,
         },
         tls: {
             rejectUnauthorized: env.NODE_ENV === 'production',
         },
     })
+    _transporterKey = configKey
 
     return _transporter
 }
 
-// ─── Email templates ──────────────────────────────────────────────────────────
+async function sendViaSmtp({ to, subject, html, text, unconfiguredMessage, rejectedMessage, failedMessage, logLabel }) {
+    const transporter = getTransporter()
+    if (!transporter) {
+        throw createDeliveryFailureError(unconfiguredMessage)
+    }
 
-function buildAdminOtpHtml(otp, expiryMinutes) {
+    try {
+        const info = await transporter.sendMail({
+            from: env.SMTP_FROM || `"Moto DC Pitshop" <${env.SMTP_USER}>`,
+            to,
+            subject,
+            html,
+            text,
+        })
+        const accepted = Array.isArray(info?.accepted) ? info.accepted : []
+        const rejected = Array.isArray(info?.rejected) ? info.rejected : []
+        if (!info?.messageId || (rejected.length > 0 && accepted.length === 0)) {
+            throw createDeliveryFailureError(rejectedMessage)
+        }
+        return { messageId: info.messageId, preview: nodemailer.getTestMessageUrl(info) || null }
+    } catch (err) {
+        if (err?.code === 'OTP_DELIVERY_FAILED') throw err
+        console.error(`[email] ${logLabel} delivery failed:`, err?.code || 'SMTP_ERROR')
+        throw createDeliveryFailureError(failedMessage)
+    }
+}
+
+function createDeliveryFailureError(reason = 'Could not deliver verification email. Please try again later or sign in with password.') {
+    const err = new Error(reason)
+    err.statusCode = 503
+    err.code = 'OTP_DELIVERY_FAILED'
+    return err
+}
+
+function buildOtpHtml({ title, subtitle, otp, expiryMinutes, notice }) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Moto DC Admin Login OTP</title>
+  <title>${title}</title>
 </head>
-<body style="margin:0;padding:0;background:#0a0a0a;font-family:'Segoe UI',Arial,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#0a0a0a;padding:40px 20px;">
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:'Segoe UI',Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#F1F5F9;padding:36px 20px;">
     <tr>
       <td align="center">
-        <table width="560" cellpadding="0" cellspacing="0" style="background:#111214;border-radius:16px;border:1px solid #222;overflow:hidden;">
-          
-          <!-- Header -->
+        <table width="560" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border-radius:16px;border:1px solid #E2E8F0;overflow:hidden;">
           <tr>
-            <td style="background:linear-gradient(135deg,#0a0a0a 0%,#1a1a1a 100%);padding:32px 40px;border-bottom:1px solid #222;text-align:center;">
-              <div style="font-size:28px;font-weight:900;letter-spacing:4px;color:#ffffff;">
-                MOTO <span style="color:#e53935;">DC</span>
+            <td style="background:#142D4E;padding:28px 36px;text-align:center;">
+              <div style="font-size:26px;font-weight:900;letter-spacing:3px;color:#FFFFFF;">
+                MOTO <span style="color:#D62828;">DC</span>
               </div>
-              <div style="font-size:11px;letter-spacing:6px;color:#666;margin-top:4px;text-transform:uppercase;">Pitshop Admin Portal</div>
+              <div style="font-size:11px;letter-spacing:4px;color:#CBD5E1;margin-top:4px;text-transform:uppercase;">${subtitle}</div>
             </td>
           </tr>
-
-          <!-- Body -->
           <tr>
-            <td style="padding:40px;">
-              <p style="color:#999;font-size:14px;margin:0 0 8px 0;text-transform:uppercase;letter-spacing:2px;">Security Verification</p>
-              <h2 style="color:#fff;font-size:22px;margin:0 0 24px 0;font-weight:700;">Admin Login One-Time Password</h2>
-
-              <p style="color:#aaa;font-size:15px;line-height:1.6;margin:0 0 32px 0;">
-                A login attempt was made to the <strong style="color:#fff;">Moto DC Admin Dashboard</strong>. Use the code below to complete your authentication. This code is valid for <strong style="color:#f5c518;">${expiryMinutes} minutes</strong>.
+            <td style="padding:36px;">
+              <h2 style="color:#142D4E;font-size:20px;margin:0 0 16px 0;font-weight:700;">${title}</h2>
+              <p style="color:#334155;font-size:15px;line-height:1.6;margin:0 0 28px 0;">
+                Use the verification code below to complete your request. This code is valid for <strong>${expiryMinutes} minutes</strong>.
               </p>
-
-              <!-- OTP Box -->
-              <div style="background:#0d0d0f;border:1px solid #00c853;border-radius:12px;padding:28px;text-align:center;margin-bottom:32px;">
-                <p style="color:#666;font-size:12px;letter-spacing:3px;text-transform:uppercase;margin:0 0 12px 0;">Your OTP Code</p>
-                <div style="font-size:48px;font-weight:900;letter-spacing:12px;color:#00c853;font-family:'Courier New',monospace;">${otp}</div>
-                <p style="color:#555;font-size:12px;margin:12px 0 0 0;">Expires in ${expiryMinutes} minutes</p>
+              <div style="background:#F1F5F9;border:2px solid #142D4E;border-radius:12px;padding:24px;text-align:center;margin-bottom:24px;">
+                <p style="color:#64748B;font-size:12px;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px 0;">One-Time Code</p>
+                <div style="font-size:40px;font-weight:900;letter-spacing:10px;color:#D62828;font-family:'Courier New',monospace;">${otp}</div>
+                <p style="color:#64748B;font-size:12px;margin:10px 0 0 0;">Expires in ${expiryMinutes} minutes</p>
               </div>
-
-              <!-- Warning -->
-              <div style="background:#1a1200;border:1px solid #f5c518;border-radius:8px;padding:16px 20px;margin-bottom:24px;">
-                <p style="color:#f5c518;font-size:13px;margin:0;line-height:1.5;">
-                  ⚠️ <strong>Security Notice:</strong> Never share this OTP with anyone. Moto DC staff will never ask for your OTP code. If you did not request this login, please secure your admin credentials immediately.
-                </p>
-              </div>
-
-              <p style="color:#555;font-size:12px;margin:0;line-height:1.6;">
-                This is an automated security message from Moto DC Pitshop. Do not reply to this email.
+              <p style="color:#64748B;font-size:13px;margin:0;line-height:1.5;">${notice}</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#F8FAFC;padding:18px 36px;border-top:1px solid #E2E8F0;text-align:center;">
+              <p style="color:#64748B;font-size:11px;margin:0;">
+                © ${new Date().getFullYear()} MOTO DC Pitshop • Coimbatore, India
               </p>
             </td>
           </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="background:#0d0d0f;padding:20px 40px;border-top:1px solid #1a1a1a;text-align:center;">
-              <p style="color:#444;font-size:11px;margin:0;letter-spacing:1px;">
-                © ${new Date().getFullYear()} MOTO DC PITSHOP • Coimbatore, India
-              </p>
-            </td>
-          </tr>
-
         </table>
       </td>
     </tr>
@@ -113,45 +200,85 @@ function buildAdminOtpHtml(otp, expiryMinutes) {
 </html>`
 }
 
-// ─── Public API ───────────────────────────────────────────────────────────────
-
-/**
- * Send a Moto DC admin OTP email.
- * In dev without SMTP configured, logs OTP to console only.
- *
- * @param {string} toEmail   - Admin email address
- * @param {string} otp       - Plain-text 6-digit OTP (hashed before this call, safe to pass here)
- * @param {number} expiryMinutes
- */
 export async function sendAdminOtpEmail(toEmail, otp, expiryMinutes = 5) {
-    const transporter = getTransporter()
-
-    if (!transporter) {
-        // Development fallback — log to server console ONLY
-        console.log('\n' + '═'.repeat(60))
-        console.log('  MOTO DC ADMIN OTP (Development — no SMTP configured)')
-        console.log('═'.repeat(60))
-        console.log(`  To:     ${toEmail}`)
-        console.log(`  OTP:    ${otp}`)
-        console.log(`  Expiry: ${expiryMinutes} minutes`)
-        console.log('═'.repeat(60) + '\n')
-        return { messageId: 'dev-console', preview: null }
-    }
-
-    const info = await transporter.sendMail({
-        from: env.SMTP_FROM || `"Moto DC Pitshop" <${env.SMTP_USER}>`,
-        to: toEmail,
-        subject: 'Moto DC Admin Login OTP',
-        html: buildAdminOtpHtml(otp, expiryMinutes),
-        text: `Your Moto DC Admin OTP is: ${otp}\nThis code expires in ${expiryMinutes} minutes.\nDo NOT share this code with anyone.`,
+    const subject = 'Moto DC Admin Login OTP'
+    const html = buildOtpHtml({
+        title: 'Admin Login One-Time Password',
+        subtitle: 'Pitshop Admin Portal',
+        otp,
+        expiryMinutes,
+        notice: 'Security Notice: Never share this code with anyone. If you did not request this login, rotate your admin password immediately.',
     })
+    const text = `Your Moto DC Admin OTP is: ${otp}\nExpires in ${expiryMinutes} minutes. Do NOT share this code.`
 
-    if (env.NODE_ENV !== 'production') {
-        const preview = nodemailer.getTestMessageUrl(info)
-        if (preview) {
-            console.log(`[email] Preview URL: ${preview}`)
+    if (isTestEnvironment && !_testSmtpTransport) {
+        if (_simulateDeliveryFailure) {
+            throw createDeliveryFailureError('Simulated email delivery failure')
         }
+        setCapturedTestOtp(`admin:${toEmail}`, otp, {
+            to: toEmail,
+            channel: 'email',
+            subject,
+            text,
+            html,
+            purpose: 'ADMIN_LOGIN',
+        })
+        return { messageId: 'test-captured', preview: null }
     }
 
-    return { messageId: info.messageId, preview: nodemailer.getTestMessageUrl(info) || null }
+    return sendViaSmtp({
+        to: toEmail,
+        subject,
+        html,
+        text,
+        unconfiguredMessage:
+            'Admin email delivery is not configured (SMTP_HOST, SMTP_USER, SMTP_PASS missing). Configure SMTP before using email OTP.',
+        rejectedMessage: 'Mail service did not accept the admin verification email. Please try again.',
+        failedMessage: 'Failed to send admin verification email. Please try again.',
+        logLabel: 'Admin OTP email',
+    })
+}
+
+export async function sendCustomerOtpEmail(toEmail, otp, expiryMinutes = 5, purpose = 'SIGN_IN') {
+    const captureKey = purpose === 'PASSWORD_RESET' ? `reset:${toEmail}` : toEmail
+    const isReset = purpose === 'PASSWORD_RESET'
+    const subject = isReset ? 'Moto DC Password Reset Code' : 'Moto DC Verification Code'
+    const title = isReset ? 'Reset Your Moto DC Password' : 'Email Verification Code'
+    const html = buildOtpHtml({
+        title,
+        subtitle: 'Customer Account Security',
+        otp,
+        expiryMinutes,
+        notice: isReset
+            ? 'If you did not request a password reset, you can safely ignore this email.'
+            : 'Enter this verification code to sign in to your Moto DC account.',
+    })
+    const text = `${title}: ${otp}\nThis code expires in ${expiryMinutes} minutes.`
+
+    if (isTestEnvironment && !_testSmtpTransport) {
+        if (_simulateDeliveryFailure) {
+            throw createDeliveryFailureError('Simulated email delivery failure')
+        }
+        setCapturedTestOtp(captureKey, otp, {
+            to: toEmail,
+            channel: 'email',
+            subject,
+            text,
+            html,
+            purpose,
+        })
+        return { messageId: 'test-captured', preview: null }
+    }
+
+    return sendViaSmtp({
+        to: toEmail,
+        subject,
+        html,
+        text,
+        unconfiguredMessage:
+            'Email delivery service is unavailable right now (SMTP not configured). Please try again later or sign in with password.',
+        rejectedMessage: 'Mail service rejected the verification email. Please verify your email address and retry.',
+        failedMessage: 'Could not deliver verification email right now. Please try again.',
+        logLabel: 'Customer OTP email',
+    })
 }

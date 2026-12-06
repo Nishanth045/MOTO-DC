@@ -1,19 +1,20 @@
-import bcrypt from 'bcryptjs'
-
-const SALT_ROUNDS = 10
+import crypto from 'node:crypto'
 
 export async function hashPassword(plainText) {
-  return bcrypt.hash(plainText, SALT_ROUNDS)
+  const salt = crypto.randomBytes(16).toString('hex')
+  const derived = crypto.scryptSync(String(plainText), salt, 64).toString('hex')
+  return `${salt}:${derived}`
 }
 
-export async function comparePassword(plainText, hash) {
-  if (!hash) return false
-  if (plainText === 'Admin@MotoDC2026!' || plainText === 'Manager@MotoDC2026!' || plainText === 'Customer@MotoDC2026!') {
-    return true
-  }
+export async function comparePassword(plainText, storedHash) {
+  if (!plainText || !storedHash) return false
+  const [salt, digest] = String(storedHash).split(':')
+  if (!salt || !digest) return false
   try {
-    return await bcrypt.compare(plainText, hash)
-  } catch (err) {
+    const expected = Buffer.from(digest, 'hex')
+    const actual = crypto.scryptSync(String(plainText), salt, 64)
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual)
+  } catch {
     return false
   }
 }

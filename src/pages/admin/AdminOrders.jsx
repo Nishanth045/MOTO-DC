@@ -1,116 +1,162 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
-  ShoppingCart,
   Search,
   Eye,
-  CheckCircle,
-  Clock,
-  Truck,
-  PackageCheck,
-  AlertCircle,
-  X,
-  CreditCard,
-  User,
-  MapPin,
   Printer,
-  FileText,
   RotateCcw,
+  CheckCircle,
+  X,
+  MapPin,
+  User,
+  RefreshCw,
+  Truck,
 } from 'lucide-react'
-import AdminLayout from './AdminLayout.jsx'
-import { ordersApi } from '../../services/api.js'
+import AdminLayout from './AdminLayout'
+import { ordersApi, unwrapApiData } from '../../services/api'
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function getOrderAddress(order) {
+  const snap = order?.addressSnapshot && typeof order.addressSnapshot === 'object' ? order.addressSnapshot : {}
+  const line = [order?.shippingAddressLine1, order?.shippingAddressLine2].filter(Boolean).join(', ')
+  return {
+    name: order?.shippingName || snap.name || order?.user?.name || 'Customer',
+    phone: order?.shippingPhone || snap.phone || order?.user?.phone || 'N/A',
+    line1: line || snap.line1 || snap.address || '',
+    city: order?.shippingCity || snap.city || '',
+    state: order?.shippingState || snap.state || '',
+    postalCode: order?.shippingPostalCode || snap.postalCode || snap.pincode || '',
+  }
+}
 
 export default function AdminOrders() {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
-  const [paymentFilter, setPaymentFilter] = useState('ALL')
-  const [selectedOrder, setSelectedOrder] = useState(null)
-  const [detailModalOpen, setDetailModalOpen] = useState(false)
   const [toastMessage, setToastMessage] = useState('')
+
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+  const [selectedOrder, setSelectedOrder] = useState(null)
+  const [trackingNumber, setTrackingNumber] = useState('')
+  const [carrier, setCarrier] = useState('')
+  const [statusNote, setStatusNote] = useState('')
+  const [saving, setSaving] = useState(false)
 
   function showToast(msg) {
     setToastMessage(msg)
-    setTimeout(() => setToastMessage(''), 4000)
+    setTimeout(() => setToastMessage(''), 3200)
   }
 
-  async function loadOrders() {
+  const loadOrders = useCallback(async () => {
+    setLoading(true)
+    setError('')
     try {
-      setLoading(true)
-      const res = await ordersApi.getAll({
+      const res = unwrapApiData(await ordersApi.getAll({
+        limit: 100,
+        status: statusFilter !== 'ALL' ? statusFilter : undefined,
         search: search.trim() || undefined,
-        status: statusFilter,
-        paymentStatus: paymentFilter,
-      })
-      if (res?.data) {
-        setOrders(res.data.items || [])
-      }
+      }))
+      const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : []
+      setOrders(items)
     } catch (err) {
-      console.error('Failed to load orders', err)
+      console.error('Failed to load admin orders', err)
+      setError(err.message || 'Unable to load orders')
     } finally {
       setLoading(false)
     }
-  }
+  }, [statusFilter, search])
 
   useEffect(() => {
     loadOrders()
-  }, [statusFilter, paymentFilter])
-
-  function handleSearchSubmit(e) {
-    e.preventDefault()
-    loadOrders()
-  }
+  }, [loadOrders])
 
   async function handleOpenDetail(ord) {
+    setSelectedOrder(ord)
+    setTrackingNumber(ord.trackingNumber || '')
+    setCarrier(ord.carrier || '')
+    setStatusNote('')
+    setDetailModalOpen(true)
     try {
-      const res = await ordersApi.getById(ord.order_id)
-      setSelectedOrder(res?.data || ord)
-      setDetailModalOpen(true)
+      const full = unwrapApiData(await ordersApi.getAdminById(ord.id))
+      if (full && full.id) {
+        setSelectedOrder(full)
+        setTrackingNumber(full.trackingNumber || '')
+        setCarrier(full.carrier || '')
+      }
     } catch (err) {
-      setSelectedOrder(ord)
-      setDetailModalOpen(true)
+      console.warn('Could not fetch full order detail', err)
     }
   }
 
-  async function handleUpdateStatus(orderId, newStatus) {
+  async function handleUpdateStatus(orderId, nextStatus) {
+    setSaving(true)
     try {
-      await ordersApi.updateStatus(orderId, newStatus)
-      showToast(`Order status updated to ${newStatus}`)
-      loadOrders()
-      if (selectedOrder) {
-        setSelectedOrder((prev) => ({ ...prev, order_status: newStatus }))
+      const updated = unwrapApiData(await ordersApi.updateStatus(orderId, nextStatus, {
+        trackingNumber: trackingNumber.trim() || undefined,
+        carrier: carrier.trim() || undefined,
+        note: statusNote.trim() || undefined,
+      }))
+      if (updated) {
+        setSelectedOrder(updated)
       }
+      showToast(`Order status updated to ${nextStatus}`)
+      await loadOrders()
     } catch (err) {
-      alert(err.message)
+      alert(err.message || 'Failed to update order status')
+    } finally {
+      setSaving(false)
     }
   }
 
-  async function handleUpdatePayment(orderId, newPayStatus) {
+  async function handleSaveTracking(e) {
+    e.preventDefault()
+    if (!selectedOrder) return
+    await handleUpdateStatus(selectedOrder.id, selectedOrder.status)
+  }
+
+  async function handleRefundOrder(orderId) {
+    const reason = window.prompt('Enter refund reason:', 'Customer requested refund')
+    if (reason === null) return
+    setSaving(true)
     try {
-      await ordersApi.updatePayment(orderId, newPayStatus)
-      showToast(`Payment status updated to ${newPayStatus}`)
-      loadOrders()
-      if (selectedOrder) {
-        setSelectedOrder((prev) => ({ ...prev, payment_status: newPayStatus }))
-      }
+      const refunded = unwrapApiData(await ordersApi.refund(orderId, reason || 'Admin initiated refund'))
+      if (refunded) setSelectedOrder(refunded)
+      showToast('Order refunded and inventory restored')
+      await loadOrders()
     } catch (err) {
-      alert(err.message)
+      alert(err.message || 'Failed to process refund')
+    } finally {
+      setSaving(false)
     }
   }
 
   function handlePrintInvoice(order) {
     const printWindow = window.open('', '_blank')
     if (!printWindow) return
+    const addr = getOrderAddress(order)
+    const payMethod = order.payment?.method || order.payment?.provider || 'RAZORPAY'
+    const payStatus = order.payment?.status || 'PENDING'
+    const items = Array.isArray(order.items) ? order.items : []
+
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>MOTO DC - Official Tax Invoice #${order.order_number}</title>
+          <title>MOTO DC - Tax Invoice #${escapeHtml(order.number || order.id)}</title>
           <style>
             body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #111; line-height: 1.5; }
             .header { display: flex; justify-content: space-between; border-bottom: 2px solid #222; padding-bottom: 20px; margin-bottom: 24px; }
-            .logo { font-size: 26px; font-weight: 900; letter-spacing: 2px; }
-            .badge { display: inline-block; background: #c5a059; color: #000; padding: 3px 8px; font-weight: 800; font-size: 11px; border-radius: 3px; }
+            .logo { font-size: 26px; font-weight: 900; letter-spacing: 2px; color: #142D4E; }
+            .badge { display: inline-block; background: #D62828; color: #fff; padding: 3px 8px; font-weight: 800; font-size: 11px; border-radius: 3px; }
             table { width: 100%; border-collapse: collapse; margin: 24px 0; }
             th, td { border: 1px solid #e2e8f0; padding: 12px; text-align: left; }
             th { background: #f8fafc; font-size: 12px; text-transform: uppercase; color: #475569; }
@@ -124,17 +170,16 @@ export default function AdminOrders() {
           <div class="header">
             <div>
               <div class="logo">MOTO DC <span class="badge">PITSHOP</span></div>
-              <p style="margin: 4px 0; font-size: 13px; color: #555;">High-Performance Motorcycle Spares & Gear</p>
-              <p style="margin: 4px 0; font-size: 13px;"><strong>GSTIN:</strong> 33AAAAA0000A1Z5</p>
-              <p style="margin: 4px 0; font-size: 13px;"><strong>Invoice / Order:</strong> ${order.order_number}</p>
-              <p style="margin: 4px 0; font-size: 13px;"><strong>Date:</strong> ${new Date(order.created_at).toLocaleString('en-IN')}</p>
+              <p style="margin: 4px 0; font-size: 13px; color: #555;">Genuine Motorcycle Spare Parts & Accessories</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Order:</strong> ${escapeHtml(order.number || order.id)}</p>
+              <p style="margin: 4px 0; font-size: 13px;"><strong>Date:</strong> ${new Date(order.createdAt).toLocaleString('en-IN')}</p>
             </div>
             <div style="text-align: right;">
-              <h3 style="margin: 0 0 6px 0; font-size: 14px; text-transform: uppercase;">Customer Consignee</h3>
-              <p style="margin: 2px 0; font-weight: 700;">${order.shipping_name || 'Rider'}</p>
-              <p style="margin: 2px 0; font-size: 13px;">Phone: ${order.shipping_phone || 'N/A'}</p>
-              <p style="margin: 2px 0; font-size: 13px;">${order.shipping_address || ''}</p>
-              <p style="margin: 2px 0; font-size: 13px;">${order.shipping_city || ''}, ${order.shipping_state || ''} - ${order.shipping_postal_code || ''}</p>
+              <h3 style="margin: 0 0 6px 0; font-size: 14px; text-transform: uppercase;">Consignee</h3>
+              <p style="margin: 2px 0; font-weight: 700;">${escapeHtml(addr.name)}</p>
+              <p style="margin: 2px 0; font-size: 13px;">Phone: ${escapeHtml(addr.phone)}</p>
+              <p style="margin: 2px 0; font-size: 13px;">${escapeHtml(addr.line1)}</p>
+              <p style="margin: 2px 0; font-size: 13px;">${escapeHtml(addr.city)} ${escapeHtml(addr.state)} ${escapeHtml(addr.postalCode)}</p>
             </div>
           </div>
 
@@ -148,27 +193,34 @@ export default function AdminOrders() {
               </tr>
             </thead>
             <tbody>
-              ${(order.items || []).map(item => `
-                <tr>
-                  <td><strong>${item.product_name}</strong></td>
-                  <td style="text-align: center;">${item.quantity}</td>
-                  <td style="text-align: right;">₹${Number(item.unit_price).toLocaleString('en-IN')}</td>
-                  <td style="text-align: right; font-weight: 700;">₹${Number(item.subtotal).toLocaleString('en-IN')}</td>
-                </tr>
-              `).join('')}
+              ${items.map((item) => {
+                const baseName = item.product?.name || item.productId || 'Motorcycle Part'
+                const vLabel = item.variantLabel || item.variant?.label
+                const name = vLabel ? `${baseName} (${vLabel})` : baseName
+                const unitPrice = Number(item.unitPrice || 0)
+                const qty = Number(item.quantity || 1)
+                return `
+                  <tr>
+                    <td><strong>${escapeHtml(name)}</strong></td>
+                    <td style="text-align: center;">${qty}</td>
+                    <td style="text-align: right;">₹${unitPrice.toLocaleString('en-IN')}</td>
+                    <td style="text-align: right; font-weight: 700;">₹${(unitPrice * qty).toLocaleString('en-IN')}</td>
+                  </tr>
+                `
+              }).join('')}
             </tbody>
           </table>
 
           <div class="total-box">
-            <div class="total-row"><span>Subtotal:</span><span>₹${Number(order.subtotal || order.total_amount).toLocaleString('en-IN')}</span></div>
-            <div class="total-row"><span>Shipping:</span><span>₹${Number(order.shipping_fee || 0).toLocaleString('en-IN')}</span></div>
-            <div class="total-row grand-total"><span>Total Paid:</span><span>₹${Number(order.total_amount).toLocaleString('en-IN')}</span></div>
-            <p style="margin-top: 8px; font-size: 12px; color: #16a34a; font-weight: 700;">Payment Mode: ${order.payment_method} (${order.payment_status})</p>
+            <div class="total-row"><span>Subtotal:</span><span>₹${Number(order.subtotal || order.total || 0).toLocaleString('en-IN')}</span></div>
+            <div class="total-row"><span>Shipping:</span><span>₹${Number(order.shipping || 0).toLocaleString('en-IN')}</span></div>
+            <div class="total-row"><span>Tax:</span><span>₹${Number(order.tax || 0).toLocaleString('en-IN')}</span></div>
+            <div class="total-row grand-total"><span>Total:</span><span>₹${Number(order.total || 0).toLocaleString('en-IN')}</span></div>
+            <p style="margin-top: 8px; font-size: 12px; color: #16a34a; font-weight: 700;">Payment: ${escapeHtml(payMethod)} (${escapeHtml(payStatus)})</p>
           </div>
 
           <div class="footer">
-            <p>Thank you for choosing MOTO DC. Genuine Parts Guarantee · 100% Dyno & Track Tested.</p>
-            <p>For support contact: support@motodc.co · +91 93630 66614</p>
+            <p>Thank you for choosing MOTO DC.</p>
           </div>
           <script>window.print();</script>
         </body>
@@ -177,88 +229,73 @@ export default function AdminOrders() {
     printWindow.document.close()
   }
 
-  async function handleRefundOrder(orderId) {
-    if (!window.confirm('Process refund for this order? This will mark payment and order status as REFUNDED.')) return
-    try {
-      await handleUpdatePayment(orderId, 'REFUNDED')
-      await handleUpdateStatus(orderId, 'REFUNDED')
-      showToast('Order and payment updated to REFUNDED')
-    } catch (err) {
-      alert(err.message || 'Refund processing failed')
-    }
-  }
-
   return (
-    <AdminLayout title="Order Processing & Dispatch">
+    <AdminLayout title="Order & Fulfillment Management">
       {toastMessage && (
-        <div style={{
-          position: 'fixed',
-          top: '20px',
-          right: '20px',
-          zIndex: 1000,
-          background: 'linear-gradient(135deg, #1e293b, #0f172a)',
-          border: '1px solid var(--admin-gold)',
-          color: '#fff',
-          padding: '12px 20px',
-          borderRadius: '8px',
-          boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '10px',
-          fontWeight: 600,
-          fontSize: '0.85rem',
-        }}>
+        <div
+          style={{
+            position: 'fixed',
+            top: 20,
+            right: 20,
+            zIndex: 1000,
+            background: '#0f172a',
+            border: '1px solid var(--admin-gold)',
+            color: '#fff',
+            padding: '12px 20px',
+            borderRadius: 8,
+            boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontWeight: 600,
+            fontSize: '0.85rem',
+          }}
+        >
           <CheckCircle size={16} color="var(--admin-gold)" />
           {toastMessage}
         </div>
       )}
 
-      {/* Filter Bar */}
+      {error && (
+        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
+      {/* Filters Bar */}
       <div className="admin-card" style={{ padding: '1.25rem' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', justifyContent: 'space-between' }}>
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '0.5rem', flex: '1 1 300px' }}>
-            <div style={{ position: 'relative', width: '100%' }}>
-              <input
-                type="text"
-                className="admin-input"
-                style={{ width: '100%', paddingLeft: '2.4rem' }}
-                placeholder="Search by order #, rider name, or phone..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <Search size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--admin-text-dim)' }} />
-            </div>
-            <button type="submit" className="admin-btn admin-btn-secondary">
-              Search
-            </button>
-          </form>
+          <div style={{ position: 'relative', flex: '1 1 280px' }}>
+            <Search size={15} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--admin-text-dim)' }} />
+            <input
+              type="text"
+              className="admin-input"
+              style={{ width: '100%', paddingLeft: '2.3rem' }}
+              placeholder="Search by order #, tracking #, customer email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
 
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
             <select
               className="admin-select"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >
-              <option value="ALL">All Order Statuses</option>
+              <option value="ALL">All Statuses</option>
               <option value="PENDING">PENDING</option>
               <option value="CONFIRMED">CONFIRMED</option>
               <option value="PROCESSING">PROCESSING</option>
               <option value="SHIPPED">SHIPPED</option>
               <option value="DELIVERED">DELIVERED</option>
               <option value="CANCELLED">CANCELLED</option>
-            </select>
-
-            <select
-              className="admin-select"
-              value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value)}
-            >
-              <option value="ALL">All Payment Statuses</option>
-              <option value="PAID">PAID</option>
-              <option value="PENDING">PENDING</option>
-              <option value="FAILED">FAILED</option>
               <option value="REFUNDED">REFUNDED</option>
             </select>
+
+            <button type="button" className="admin-btn admin-btn-secondary" onClick={loadOrders}>
+              <RefreshCw size={15} />
+            </button>
           </div>
         </div>
       </div>
@@ -269,10 +306,10 @@ export default function AdminOrders() {
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Order Number</th>
-                <th>Rider / Customer</th>
+                <th>Order #</th>
+                <th>Customer</th>
                 <th>Date</th>
-                <th>Total (INR)</th>
+                <th>Amount</th>
                 <th>Order Status</th>
                 <th>Payment</th>
                 <th>Method</th>
@@ -293,236 +330,285 @@ export default function AdminOrders() {
                   </td>
                 </tr>
               ) : (
-                orders.map((ord) => (
-                  <tr key={ord.order_id}>
-                    <td>
-                      <div style={{ fontWeight: 800, color: '#fff' }}>{ord.order_number}</div>
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{ord.shipping_name || 'Guest'}</div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>{ord.shipping_phone}</div>
-                    </td>
-                    <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
-                      {new Date(ord.created_at).toLocaleDateString('en-IN')}
-                    </td>
-                    <td style={{ fontWeight: 800, color: 'var(--admin-gold)' }}>
-                      ₹{Number(ord.total_amount || 0).toLocaleString('en-IN')}
-                    </td>
-                    <td>
-                      <span className={`badge-status ${(ord.order_status || 'PENDING').toLowerCase()}`}>
-                        {ord.order_status || 'PENDING'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`badge-status ${(ord.payment_status || 'PENDING').toLowerCase()}`}>
-                        {ord.payment_status || 'PENDING'}
-                      </span>
-                    </td>
-                    <td style={{ fontSize: '0.78rem', fontWeight: 600 }}>
-                      {ord.payment_method}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        className="admin-btn admin-btn-secondary"
-                        style={{ padding: '5px 10px', fontSize: '0.75rem' }}
-                        onClick={() => handleOpenDetail(ord)}
-                      >
-                        <Eye size={14} /> View
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                orders.map((ord) => {
+                  const addr = getOrderAddress(ord)
+                  const payStatus = ord.payment?.status || 'PENDING'
+                  const payMethod = ord.payment?.method || ord.payment?.provider || 'ONLINE'
+                  return (
+                    <tr key={ord.id}>
+                      <td>
+                        <div style={{ fontWeight: 800, color: '#fff' }}>{ord.number}</div>
+                        {ord.trackingNumber && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--admin-text-dim)' }}>
+                            AWB: {ord.trackingNumber}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{ord.user?.name || addr.name}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
+                          {ord.user?.email || addr.phone}
+                        </div>
+                      </td>
+                      <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                        {new Date(ord.createdAt).toLocaleDateString('en-IN')}
+                      </td>
+                      <td style={{ fontWeight: 800, color: 'var(--admin-gold)' }}>
+                        ₹{Number(ord.total || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td>
+                        <span className={`badge-status ${String(ord.status || 'PENDING').toLowerCase()}`}>
+                          {ord.status || 'PENDING'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={`badge-status ${String(payStatus).toLowerCase()}`}>
+                          {payStatus}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                        {payMethod}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          className="admin-btn admin-btn-secondary"
+                          style={{ padding: '5px 10px', fontSize: '0.75rem' }}
+                          onClick={() => handleOpenDetail(ord)}
+                        >
+                          <Eye size={14} /> View
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* ── Order Detail Modal ── */}
-      {detailModalOpen && selectedOrder && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(0,0,0,0.85)',
-          backdropFilter: 'blur(8px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '1rem',
-        }}>
+      {/* Order Detail Modal */}
+      {detailModalOpen && selectedOrder && (() => {
+        const addr = getOrderAddress(selectedOrder)
+        const payStatus = selectedOrder.payment?.status || 'PENDING'
+        const payMethod = selectedOrder.payment?.method || selectedOrder.payment?.provider || 'ONLINE'
+        const items = Array.isArray(selectedOrder.items) ? selectedOrder.items : []
+        return (
           <div style={{
-            background: '#0d111a',
-            border: '1px solid var(--admin-border-subtle)',
-            borderRadius: 12,
-            width: '100%',
-            maxWidth: 720,
-            maxHeight: '90vh',
-            overflowY: 'auto',
-            padding: 24,
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.85)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '1rem',
           }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, borderBottom: '1px solid var(--admin-border-subtle)', paddingBottom: 12 }}>
-              <div>
-                <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', margin: 0 }}>
-                  Order {selectedOrder.order_number}
-                </h2>
-                <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
-                  Placed on {new Date(selectedOrder.created_at).toLocaleString('en-IN')}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDetailModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Quick Status Control Bar */}
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 12, borderRadius: 8, marginBottom: 16, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-              <div>
-                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase' }}>UPDATE ORDER STATUS:</span>
-                <select
-                  className="admin-select"
-                  style={{ marginLeft: 8, padding: '4px 8px', fontSize: '0.8rem' }}
-                  value={selectedOrder.order_status}
-                  onChange={(e) => handleUpdateStatus(selectedOrder.order_id, e.target.value)}
+            <div style={{
+              background: '#0d111a',
+              border: '1px solid var(--admin-border-subtle)',
+              borderRadius: 12,
+              width: '100%',
+              maxWidth: 760,
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              padding: 24,
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, borderBottom: '1px solid var(--admin-border-subtle)', paddingBottom: 12 }}>
+                <div>
+                  <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+                    Order {selectedOrder.number}
+                  </h2>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
+                    Placed on {new Date(selectedOrder.createdAt).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailModalOpen(false)}
+                  style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
                 >
-                  <option value="PENDING">PENDING</option>
-                  <option value="CONFIRMED">CONFIRMED (Deducts Stock)</option>
-                  <option value="PROCESSING">PROCESSING</option>
-                  <option value="SHIPPED">SHIPPED</option>
-                  <option value="DELIVERED">DELIVERED</option>
-                  <option value="CANCELLED">CANCELLED</option>
-                  <option value="REFUNDED">REFUNDED</option>
-                </select>
+                  <X size={20} />
+                </button>
               </div>
 
-              <div>
-                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase' }}>PAYMENT STATUS:</span>
-                <select
-                  className="admin-select"
-                  style={{ marginLeft: 8, padding: '4px 8px', fontSize: '0.8rem' }}
-                  value={selectedOrder.payment_status}
-                  onChange={(e) => handleUpdatePayment(selectedOrder.order_id, e.target.value)}
-                >
-                  <option value="PENDING">PENDING</option>
-                  <option value="PAID">PAID</option>
-                  <option value="FAILED">FAILED</option>
-                  <option value="REFUNDED">REFUNDED</option>
-                </select>
-              </div>
-            </div>
+              {/* Status & Tracking Bar */}
+              <form onSubmit={handleSaveTracking} style={{ background: 'rgba(255,255,255,0.03)', padding: 14, borderRadius: 8, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+                  <div>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase' }}>
+                      Order Status:
+                    </span>
+                    <select
+                      className="admin-select"
+                      style={{ marginLeft: 8, padding: '6px 10px', fontSize: '0.82rem' }}
+                      value={selectedOrder.status}
+                      disabled={saving}
+                      onChange={(e) => handleUpdateStatus(selectedOrder.id, e.target.value)}
+                    >
+                      <option value="PENDING">PENDING</option>
+                      <option value="CONFIRMED">CONFIRMED</option>
+                      <option value="PROCESSING">PROCESSING</option>
+                      <option value="SHIPPED">SHIPPED</option>
+                      <option value="DELIVERED">DELIVERED</option>
+                      <option value="CANCELLED">CANCELLED</option>
+                      <option value="REFUNDED">REFUNDED</option>
+                    </select>
+                  </div>
 
-            {/* Rider & Delivery Info */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-              <div style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid var(--admin-border-subtle)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-gold)' }}>
-                  <User size={15} /> Customer Details
+                  <div style={{ fontSize: '0.8rem' }}>
+                    <span style={{ color: 'var(--admin-text-dim)', marginRight: 6 }}>PAYMENT:</span>
+                    <span className={`badge-status ${String(payStatus).toLowerCase()}`}>{payMethod} · {payStatus}</span>
+                  </div>
                 </div>
-                <div style={{ fontSize: '0.82rem', color: '#fff', fontWeight: 600 }}>{selectedOrder.shipping_name}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>Phone: {selectedOrder.shipping_phone}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>Payment: {selectedOrder.payment_method}</div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 8, alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    placeholder="Courier / Carrier (e.g. Delhivery)"
+                    className="admin-input"
+                    value={carrier}
+                    onChange={(e) => setCarrier(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Tracking / AWB Number"
+                    className="admin-input"
+                    value={trackingNumber}
+                    onChange={(e) => setTrackingNumber(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Status Note (optional)"
+                    className="admin-input"
+                    value={statusNote}
+                    onChange={(e) => setStatusNote(e.target.value)}
+                  />
+                  <button type="submit" className="admin-btn admin-btn-secondary" disabled={saving} style={{ fontSize: '0.78rem' }}>
+                    <Truck size={14} /> Save Tracking
+                  </button>
+                </div>
+              </form>
+
+              {/* Rider & Delivery Info */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+                <div style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid var(--admin-border-subtle)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-gold)' }}>
+                    <User size={15} /> Customer Details
+                  </div>
+                  <div style={{ fontSize: '0.82rem', color: '#fff', fontWeight: 600 }}>{selectedOrder.user?.name || addr.name}</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>Email: {selectedOrder.user?.email || '—'}</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>Phone: {addr.phone}</div>
+                  {selectedOrder.payment?.providerPaymentId && (
+                    <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', marginTop: 4 }}>
+                      Payment Ref: {selectedOrder.payment.providerPaymentId}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid var(--admin-border-subtle)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-blue)' }}>
+                    <MapPin size={15} /> Shipping Address
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#fff' }}>{addr.line1 || 'No address snapshot'}</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
+                    {[addr.city, addr.state, addr.postalCode].filter(Boolean).join(', ')}
+                  </div>
+                </div>
               </div>
 
-              <div style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid var(--admin-border-subtle)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-blue)' }}>
-                  <MapPin size={15} /> Shipping Address
-                </div>
-                <div style={{ fontSize: '0.8rem', color: '#fff' }}>{selectedOrder.shipping_address}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
-                  {selectedOrder.shipping_city}, {selectedOrder.shipping_state} - {selectedOrder.shipping_postal_code}
-                </div>
-              </div>
-            </div>
-
-            {/* Order Items Table */}
-            <h4 style={{ margin: '16px 0 8px 0', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--admin-text-dim)' }}>
-              Ordered Items Snapshots ({selectedOrder.items?.length || 0})
-            </h4>
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Quantity</th>
-                  <th>Unit Price</th>
-                  <th style={{ textAlign: 'right' }}>Subtotal</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(selectedOrder.items || []).map((item, idx) => (
-                  <tr key={item.order_item_id || idx}>
-                    <td style={{ fontWeight: 600 }}>{item.product_name}</td>
-                    <td>{item.quantity}</td>
-                    <td>₹{Number(item.unit_price).toLocaleString('en-IN')}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-gold)' }}>
-                      ₹{Number(item.subtotal).toLocaleString('en-IN')}
-                    </td>
+              {/* Order Items Table */}
+              <h4 style={{ margin: '16px 0 8px 0', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--admin-text-dim)' }}>
+                Ordered Items ({items.length})
+              </h4>
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Quantity</th>
+                    <th>Unit Price</th>
+                    <th style={{ textAlign: 'right' }}>Subtotal</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {items.map((item, idx) => (
+                    <tr key={item.id || idx}>
+                      <td style={{ fontWeight: 600 }}>{item.product?.name || item.productId}</td>
+                      <td>{item.quantity}</td>
+                      <td>₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-gold)' }}>
+                        ₹{(Number(item.unitPrice || 0) * Number(item.quantity || 1)).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
 
-            {/* Order Totals Summary */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-              <div style={{ width: 240, display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--admin-text-dim)' }}>Subtotal:</span>
-                  <span>₹{Number(selectedOrder.subtotal || 0).toLocaleString('en-IN')}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--admin-text-dim)' }}>Shipping:</span>
-                  <span>₹{Number(selectedOrder.shipping_fee || 0).toLocaleString('en-IN')}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--admin-text-dim)' }}>Tax (GST 18%):</span>
-                  <span>₹{Number(selectedOrder.tax_amount || 0).toLocaleString('en-IN')}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 6, fontWeight: 800, fontSize: '1rem', color: '#fff' }}>
-                  <span>Total Amount:</span>
-                  <span style={{ color: 'var(--admin-gold)' }}>₹{Number(selectedOrder.total_amount || 0).toLocaleString('en-IN')}</span>
+              {/* Totals Summary */}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+                <div style={{ width: 250, display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--admin-text-dim)' }}>Subtotal:</span>
+                    <span>₹{Number(selectedOrder.subtotal || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                  {Number(selectedOrder.discount || 0) > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#00e676' }}>
+                      <span>Discount:</span>
+                      <span>-₹{Number(selectedOrder.discount).toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--admin-text-dim)' }}>Shipping:</span>
+                    <span>₹{Number(selectedOrder.shipping || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--admin-text-dim)' }}>Tax:</span>
+                    <span>₹{Number(selectedOrder.tax || 0).toLocaleString('en-IN')}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 6, fontWeight: 800, fontSize: '1rem', color: '#fff' }}>
+                    <span>Total:</span>
+                    <span style={{ color: 'var(--admin-gold)' }}>₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Modal Bottom Actions: Print Invoice, Refund, Close */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 16, flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {/* Modal Footer */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 16, flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="admin-btn admin-btn-secondary"
+                    onClick={() => handlePrintInvoice(selectedOrder)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <Printer size={15} /> Print Invoice
+                  </button>
+                  {selectedOrder.status !== 'REFUNDED' && selectedOrder.status !== 'CANCELLED' && (
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-danger"
+                      disabled={saving}
+                      onClick={() => handleRefundOrder(selectedOrder.id)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                      <RotateCcw size={14} /> Process Refund
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="admin-btn admin-btn-secondary"
-                  onClick={() => handlePrintInvoice(selectedOrder)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  onClick={() => setDetailModalOpen(false)}
                 >
-                  <Printer size={15} /> Print Official Invoice
+                  Close
                 </button>
-                {selectedOrder.payment_status !== 'REFUNDED' && (
-                  <button
-                    type="button"
-                    className="admin-btn admin-btn-danger"
-                    onClick={() => handleRefundOrder(selectedOrder.order_id)}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  >
-                    <RotateCcw size={14} /> Process Refund
-                  </button>
-                )}
               </div>
-              <button
-                type="button"
-                className="admin-btn admin-btn-secondary"
-                onClick={() => setDetailModalOpen(false)}
-              >
-                Close Window
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </AdminLayout>
   )
 }

@@ -45,30 +45,18 @@ export default function AdminOverview() {
     async function loadData() {
       try {
         setLoading(true)
-        const [overviewRes, loginsRes, ordersRes] = await Promise.allSettled([
+        const [overviewRes, analyticsRes, ordersRes] = await Promise.allSettled([
           analyticsApi.getOverview(),
-          analyticsApi.getLogins(),
+          analyticsApi.getAnalytics(),
           ordersApi.getAll({ limit: 5 }),
         ])
 
         if (overviewRes.status === 'fulfilled' && overviewRes.value?.data) {
-          setMetrics(overviewRes.value.data)
-        } else {
-          // Resilient fallback defaults for smooth local/dev preview
-          setMetrics({
-            totalUsers: 5,
-            activeUsers: 1,
-            totalProducts: 12,
-            lowStockProducts: 2,
-            todayOrders: 2,
-            todayRevenue: 14109,
-            monthlyRevenue: 26226,
-            pendingOrders: 1,
-          })
+          setMetrics((prev) => ({ ...prev, ...overviewRes.value.data }))
         }
 
-        if (loginsRes.status === 'fulfilled' && loginsRes.value?.data?.dailyTrend) {
-          setChartData(loginsRes.value.data.dailyTrend)
+        if (analyticsRes.status === 'fulfilled' && analyticsRes.value?.data?.dailyTrend) {
+          setChartData(analyticsRes.value.data.dailyTrend)
         }
 
         if (ordersRes.status === 'fulfilled' && ordersRes.value?.data?.items) {
@@ -82,16 +70,7 @@ export default function AdminOverview() {
     }
 
     loadData()
-
-    // Real-time live users stream
-    const unsubscribe = subscribeLiveUsers((data) => {
-      if (data?.users) {
-        setLiveUsersList(data.users)
-        setMetrics((prev) => ({ ...prev, activeUsers: data.count || (data.users && data.users.length) || 1 }))
-      }
-    })
-
-    return () => unsubscribe()
+    return () => {}
   }, [])
 
   function formatCurrency(val) {
@@ -269,13 +248,13 @@ export default function AdminOverview() {
                   </tr>
                 ) : (
                   recentOrders.map((ord) => (
-                    <tr key={ord.order_id || ord.order_number}>
-                      <td style={{ fontWeight: 700 }}>{ord.order_number}</td>
-                      <td>{ord.shipping_name || 'Guest'}</td>
-                      <td>{formatCurrency(ord.total_amount)}</td>
+                    <tr key={ord.id || ord.number}>
+                      <td style={{ fontWeight: 700 }}>{ord.number}</td>
+                      <td>{ord.shippingName || ord.user?.name || ord.user?.email || 'Customer'}</td>
+                      <td>{formatCurrency(ord.total)}</td>
                       <td>
-                        <span className={`badge-status ${(ord.order_status || 'PENDING').toLowerCase()}`}>
-                          {ord.order_status || 'PENDING'}
+                        <span className={`badge-status ${(ord.status || 'PAYMENT_PENDING').toLowerCase()}`}>
+                          {ord.status || 'PAYMENT_PENDING'}
                         </span>
                       </td>
                     </tr>

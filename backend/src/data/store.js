@@ -95,3 +95,17 @@ export const bikeBrands = [
 export const otpChallenges = new Map()
 export const emailOtpChallenges = new Map()
 export const refreshTokens = new Map()
+export const inventoryTransactions = []
+export const adminAuditLogs = []
+export const storeSettings = new Map([
+    ['general', {
+        storeName: 'Moto DC Pitshop',
+        supportEmail: 'support@motodc.co',
+        currency: 'INR',
+        freeShippingThreshold: 3000,
+        shippingFee: 150,
+        taxRatePercent: 18,
+        maintenanceMode: false,
+        twoFactorAuth: true,
+    }],
+])

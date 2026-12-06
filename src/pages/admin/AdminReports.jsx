@@ -1,105 +1,136 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
-  BarChart3,
   TrendingUp,
   Download,
-  Calendar,
-  DollarSign,
-  Package,
-  ShoppingCart,
-  Users,
-  Boxes,
   Printer,
-  ArrowUpRight,
-  Filter,
+  DollarSign,
+  ShoppingCart,
+  Package,
+  Boxes,
+  RefreshCw,
+  ShieldCheck,
 } from 'lucide-react'
 import {
-  ResponsiveContainer,
   AreaChart,
   Area,
   BarChart,
   Bar,
   XAxis,
   YAxis,
-  Tooltip,
   CartesianGrid,
-  Legend,
+  Tooltip,
+  ResponsiveContainer,
 } from 'recharts'
-import AdminLayout from './AdminLayout.jsx'
-import { analyticsApi, ordersApi } from '../../services/api.js'
+import AdminLayout from './AdminLayout'
+import { analyticsApi, inventoryApi, settingsApi, unwrapApiData } from '../../services/api'
 
-const monthlyRevenueData = [
-  { month: 'Oct 2025', revenue: 142000, orders: 48, profit: 42600 },
-  { month: 'Nov 2025', revenue: 189000, orders: 62, profit: 56700 },
-  { month: 'Dec 2025', revenue: 245000, orders: 84, profit: 73500 },
-  { month: 'Jan 2026', revenue: 210000, orders: 71, profit: 63000 },
-  { month: 'Feb 2026', revenue: 278000, orders: 95, profit: 83400 },
-  { month: 'Mar 2026', revenue: 342000, orders: 118, profit: 102600 },
-]
-
-const categoryRevenueData = [
-  { category: 'Air Filters', sales: 94000, units: 38 },
-  { category: 'Brake Pads', sales: 86500, units: 45 },
-  { category: 'Lighting & Aux', sales: 64200, units: 21 },
-  { category: 'Chain & Sprocket', sales: 52800, units: 14 },
-  { category: 'Engine Spares', sales: 34500, units: 28 },
-  { category: 'Mirrors & CNC', sales: 29000, units: 19 },
-]
-
-const paymentMethodStats = [
-  { method: 'UPI (GPay / PhonePe / QR)', share: '64%', amount: '₹2,18,880', status: 'Instant' },
-  { method: 'Credit & Debit Cards', share: '22%', amount: '₹75,240', status: 'Processed' },
-  { method: 'Cash on Delivery (COD)', share: '10%', amount: '₹34,200', status: 'Pending Delivery' },
-  { method: 'Net Banking', share: '4%', amount: '₹13,680', status: 'Settled' },
-]
+function formatCurrency(val) {
+  return `₹${Number(val || 0).toLocaleString('en-IN')}`
+}
 
 export default function AdminReports() {
-  const [activeTab, setActiveTab] = useState('sales') // 'sales' | 'products' | 'inventory' | 'orders' | 'customers'
-  const [dateRange, setDateRange] = useState('30d')
-  const [loading, setLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState('sales')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [analytics, setAnalytics] = useState(null)
+  const [report, setReport] = useState(null)
+  const [inventory, setInventory] = useState(null)
+  const [auditLogs, setAuditLogs] = useState([])
 
-  function formatCurrency(val) {
-    return `₹${Number(val || 0).toLocaleString('en-IN')}`
-  }
+  const loadReports = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [analyticsRaw, reportRaw, invRaw, auditRaw] = await Promise.all([
+        analyticsApi.getAnalytics(),
+        analyticsApi.getReports(),
+        inventoryApi.getStatus(),
+        settingsApi.getAuditLogs().catch(() => ({ items: [] })),
+      ])
+      const analyticsRes = unwrapApiData(analyticsRaw)
+      const reportRes = unwrapApiData(reportRaw)
+      const invRes = unwrapApiData(invRaw)
+      const auditRes = unwrapApiData(auditRaw)
+      setAnalytics(analyticsRes || null)
+      setReport(reportRes || null)
+      setInventory(invRes || null)
+      setAuditLogs(Array.isArray(auditRes?.items) ? auditRes.items : Array.isArray(auditRes) ? auditRes : [])
+    } catch (err) {
+      console.error('Failed to load reports', err)
+      setError(err.message || 'Unable to load analytics and reports')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadReports()
+  }, [loadReports])
+
+  const dailyTrend = Array.isArray(analytics?.dailyTrend) ? analytics.dailyTrend : []
+  const byStatus = analytics?.byStatus || {}
+  const paymentBreakdown = Array.isArray(analytics?.paymentBreakdown) ? analytics.paymentBreakdown : []
+  const categoryBreakdown = Array.isArray(report?.categoryBreakdown) ? report.categoryBreakdown : []
+  const recentOrders = Array.isArray(report?.recentOrders) ? report.recentOrders : []
+  const lowOrOutItems = (inventory?.items || []).filter(
+    (p) => Number(p.stock || 0) <= Number(p.lowStockThreshold || 5)
+  )
 
   function handleExportCsv() {
-    const csvContent = "data:text/csv;charset=utf-8," + 
-      "Month,Revenue,Orders,Profit\n" +
-      monthlyRevenueData.map(e => `${e.month},${e.revenue},${e.orders},${e.profit}`).join("\n")
-    const encodedUri = encodeURI(csvContent)
-    const link = document.createElement("a")
-    link.setAttribute("href", encodedUri)
-    link.setAttribute("download", `moto_dc_${activeTab}_report.csv`)
-    document.body.appendChild(link)
+    const rows = [
+      ['Metric', 'Value'],
+      ['Total Sales (INR)', report?.salesVolume ?? analytics?.sales ?? 0],
+      ['Total Orders', report?.totalOrders ?? analytics?.orders ?? 0],
+      ['Active Orders', report?.activeOrdersCount ?? 0],
+      ['Average Order Value (INR)', report?.averageOrderValue ?? 0],
+      ['Total Products', report?.totalProducts ?? 0],
+      ['Total Customers', report?.totalCustomers ?? 0],
+      [],
+      ['Order Number', 'Customer', 'Total (INR)', 'Status', 'Payment', 'Created At'],
+      ...recentOrders.map((o) => [
+        o.number,
+        o.customerName,
+        o.total,
+        o.status,
+        o.paymentStatus,
+        new Date(o.createdAt).toISOString(),
+      ]),
+    ]
+    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `motodc-report-${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
-    document.body.removeChild(link)
-  }
-
-  function handlePrint() {
-    window.print()
+    URL.revokeObjectURL(url)
   }
 
   return (
-    <AdminLayout title="Reports & Financial Analytics">
-      {/* ── Top Bar Controls ── */}
+    <AdminLayout title="Business Analytics & Reports">
+      {error && (
+        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
+      {/* Header Action Bar */}
       <div
         style={{
           display: 'flex',
+          flexWrap: 'wrap',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '1.5rem',
-          flexWrap: 'wrap',
           gap: '1rem',
+          marginBottom: '1.5rem',
         }}
       >
-        {/* Report Sub-Tabs */}
-        <div style={{ display: 'flex', gap: '6px', background: 'rgba(255,255,255,0.03)', padding: '4px', borderRadius: 8 }}>
+        <div style={{ display: 'flex', gap: 6, background: 'rgba(255,255,255,0.04)', padding: 4, borderRadius: 8, flexWrap: 'wrap' }}>
           {[
-            { id: 'sales', label: 'Sales & Revenue', icon: <TrendingUp size={14} /> },
-            { id: 'products', label: 'Products & Spares', icon: <Package size={14} /> },
-            { id: 'inventory', label: 'Inventory Turnover', icon: <Boxes size={14} /> },
-            { id: 'orders', label: 'Order Analytics', icon: <ShoppingCart size={14} /> },
-            { id: 'customers', label: 'Customer Cohorts', icon: <Users size={14} /> },
+            { id: 'sales', label: 'Sales & Orders', icon: <TrendingUp size={14} /> },
+            { id: 'catalog', label: 'Catalog & Categories', icon: <Package size={14} /> },
+            { id: 'inventory', label: 'Low Stock Alerts', icon: <Boxes size={14} /> },
+            { id: 'audit', label: 'Admin Audit Trail', icon: <ShieldCheck size={14} /> },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -117,7 +148,6 @@ export default function AdminReports() {
                 padding: '8px 14px',
                 borderRadius: 6,
                 cursor: 'pointer',
-                transition: 'all 0.15s ease',
               }}
             >
               {tab.icon}
@@ -126,413 +156,313 @@ export default function AdminReports() {
           ))}
         </div>
 
-        {/* Action Buttons: Date Range & Export */}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <select
-            className="admin-select"
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
-            style={{ fontSize: '0.8rem', padding: '6px 12px' }}
-          >
-            <option value="7d">Last 7 Days</option>
-            <option value="30d">Last 30 Days</option>
-            <option value="quarter">This Quarter</option>
-            <option value="ytd">Year to Date (2026)</option>
-          </select>
-
-          <button
-            type="button"
-            className="admin-btn admin-btn-secondary"
-            onClick={handleExportCsv}
-            style={{ fontSize: '0.8rem' }}
-          >
+          <button type="button" className="admin-btn admin-btn-secondary" onClick={loadReports} style={{ fontSize: '0.8rem' }}>
+            <RefreshCw size={14} /> Refresh
+          </button>
+          <button type="button" className="admin-btn admin-btn-secondary" onClick={handleExportCsv} style={{ fontSize: '0.8rem' }}>
             <Download size={14} /> Export CSV
           </button>
-
-          <button
-            type="button"
-            className="admin-btn admin-btn-secondary"
-            onClick={handlePrint}
-            style={{ fontSize: '0.8rem' }}
-          >
+          <button type="button" className="admin-btn admin-btn-secondary" onClick={() => window.print()} style={{ fontSize: '0.8rem' }}>
             <Printer size={14} /> Print
           </button>
         </div>
       </div>
 
-      {/* ── TAB 1: SALES & REVENUE ── */}
-      {activeTab === 'sales' && (
+      {loading ? (
+        <div className="admin-card" style={{ padding: '2rem', textAlign: 'center', color: 'var(--admin-text-dim)' }}>
+          Loading live database analytics…
+        </div>
+      ) : (
         <>
-          {/* Key Metrics */}
-          <div className="admin-grid-metrics" style={{ marginBottom: '1.5rem' }}>
-            <div className="admin-metric-card">
-              <div className="admin-metric-header">
-                <span className="admin-metric-label">Gross Revenue (Period)</span>
-                <div className="admin-metric-icon">
-                  <DollarSign size={18} color="var(--admin-gold)" />
+          {activeTab === 'sales' && (
+            <>
+              <div className="admin-grid-metrics" style={{ marginBottom: '1.5rem' }}>
+                <div className="admin-metric-card">
+                  <div className="admin-metric-header">
+                    <span className="admin-metric-label">Gross Sales Volume</span>
+                    <div className="admin-metric-icon"><DollarSign size={18} color="var(--admin-gold)" /></div>
+                  </div>
+                  <div className="admin-metric-value" style={{ color: 'var(--admin-gold)' }}>
+                    {formatCurrency(report?.salesVolume ?? analytics?.sales)}
+                  </div>
+                  <div className="admin-metric-trend">Confirmed & non-cancelled revenue</div>
+                </div>
+
+                <div className="admin-metric-card">
+                  <div className="admin-metric-header">
+                    <span className="admin-metric-label">Total Orders</span>
+                    <div className="admin-metric-icon"><ShoppingCart size={18} color="var(--admin-blue)" /></div>
+                  </div>
+                  <div className="admin-metric-value">{report?.totalOrders ?? analytics?.orders ?? 0}</div>
+                  <div className="admin-metric-trend">{report?.activeOrdersCount ?? 0} currently in fulfillment</div>
+                </div>
+
+                <div className="admin-metric-card">
+                  <div className="admin-metric-header">
+                    <span className="admin-metric-label">Average Order Value</span>
+                    <div className="admin-metric-icon"><TrendingUp size={18} color="#00e676" /></div>
+                  </div>
+                  <div className="admin-metric-value">{formatCurrency(report?.averageOrderValue)}</div>
+                  <div className="admin-metric-trend">Live DB average</div>
+                </div>
+
+                <div className="admin-metric-card">
+                  <div className="admin-metric-header">
+                    <span className="admin-metric-label">Registered Customers</span>
+                    <div className="admin-metric-icon"><Package size={18} color="#a855f7" /></div>
+                  </div>
+                  <div className="admin-metric-value">{report?.totalCustomers ?? 0}</div>
+                  <div className="admin-metric-trend">{report?.totalProducts ?? 0} total catalog SKUs</div>
                 </div>
               </div>
-              <div className="admin-metric-value" style={{ color: 'var(--admin-gold)' }}>
-                ₹3,42,000
-              </div>
-              <div className="admin-metric-trend" style={{ color: '#00e676' }}>
-                <ArrowUpRight size={14} /> +23% vs previous month
-              </div>
-            </div>
 
-            <div className="admin-metric-card">
-              <div className="admin-metric-header">
-                <span className="admin-metric-label">Total Orders Completed</span>
-                <div className="admin-metric-icon">
-                  <ShoppingCart size={18} color="var(--admin-blue)" />
+              <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
+                <div className="admin-card-header">
+                  <div className="admin-card-title">
+                    <TrendingUp size={18} color="var(--admin-gold)" />
+                    Daily Order Revenue Trend
+                  </div>
+                </div>
+                {dailyTrend.length === 0 ? (
+                  <p style={{ color: 'var(--admin-text-dim)', padding: '1.5rem 0' }}>
+                    No order revenue points recorded yet. Orders placed via checkout will plot automatically.
+                  </p>
+                ) : (
+                  <div style={{ height: 280, width: '100%', marginTop: '1rem' }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={dailyTrend} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                        <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
+                        <YAxis stroke="#64748b" fontSize={11} tickFormatter={(v) => `₹${v}`} />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#0e121b', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12 }}
+                          formatter={(val) => formatCurrency(val)}
+                        />
+                        <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#c5a059" fill="rgba(197,160,89,0.22)" strokeWidth={2} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem' }}>
+                <div className="admin-card">
+                  <div className="admin-card-header">
+                    <div className="admin-card-title">Payment Gateway Breakdown</div>
+                  </div>
+                  <div className="admin-table-container">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Provider</th>
+                          <th>Status</th>
+                          <th>Count</th>
+                          <th>Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {paymentBreakdown.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.25rem' }}>
+                              No payment records yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          paymentBreakdown.map((p, idx) => (
+                            <tr key={idx}>
+                              <td style={{ fontWeight: 700 }}>{p.provider}</td>
+                              <td><span className="badge-status active">{p.status}</span></td>
+                              <td>{p.count}</td>
+                              <td style={{ fontWeight: 700, color: 'var(--admin-gold)' }}>{formatCurrency(p.amount)}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="admin-card">
+                  <div className="admin-card-header">
+                    <div className="admin-card-title">Orders by Status</div>
+                  </div>
+                  <div className="admin-table-container">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Status</th>
+                          <th style={{ textAlign: 'right' }}>Count</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.keys(byStatus).length === 0 ? (
+                          <tr>
+                            <td colSpan={2} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.25rem' }}>
+                              No orders recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          Object.entries(byStatus).map(([status, count]) => (
+                            <tr key={status}>
+                              <td style={{ fontWeight: 700 }}>{status}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--admin-gold)' }}>{count}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
-              <div className="admin-metric-value">118 Orders</div>
-              <div className="admin-metric-trend" style={{ color: '#00e676' }}>
-                <ArrowUpRight size={14} /> +18.4% volume growth
-              </div>
-            </div>
+            </>
+          )}
 
-            <div className="admin-metric-card">
-              <div className="admin-metric-header">
-                <span className="admin-metric-label">Average Order Value (AOV)</span>
-                <div className="admin-metric-icon">
-                  <TrendingUp size={18} color="#00e676" />
-                </div>
-              </div>
-              <div className="admin-metric-value">₹2,898</div>
-              <div className="admin-metric-trend">Across performance & spare parts</div>
-            </div>
-
-            <div className="admin-metric-card">
-              <div className="admin-metric-header">
-                <span className="admin-metric-label">Gross Profit Margin</span>
-                <div className="admin-metric-icon">
-                  <BarChart3 size={18} color="#a855f7" />
-                </div>
-              </div>
-              <div className="admin-metric-value">30.0%</div>
-              <div className="admin-metric-trend">₹1,02,600 estimated net margin</div>
-            </div>
-          </div>
-
-          {/* Revenue Chart */}
-          <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
-            <div className="admin-card-header">
-              <div className="admin-card-title">
-                <TrendingUp size={18} color="var(--admin-gold)" />
-                Monthly Revenue & Profit Progression
-              </div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
-                Figures reported in INR (₹)
-              </span>
-            </div>
-
-            <div style={{ height: 300, width: '100%', marginTop: '1rem' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={monthlyRevenueData} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#c5a059" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#c5a059" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="colorProf" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#00e676" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#00e676" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="month" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} tickFormatter={(v) => `₹${v / 1000}k`} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#0e121b', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12 }}
-                    formatter={(val) => `₹${Number(val).toLocaleString('en-IN')}`}
-                  />
-                  <Legend />
-                  <Area type="monotone" dataKey="revenue" name="Total Sales" stroke="#c5a059" strokeWidth={2} fillOpacity={1} fill="url(#colorRev)" />
-                  <Area type="monotone" dataKey="profit" name="Gross Profit" stroke="#00e676" strokeWidth={2} fillOpacity={1} fill="url(#colorProf)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Payment Split & Financial Distribution */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem' }}>
+          {activeTab === 'catalog' && (
             <div className="admin-card">
               <div className="admin-card-header">
-                <div className="admin-card-title">Payment Method Share</div>
+                <div className="admin-card-title">
+                  <Package size={18} color="var(--admin-gold)" />
+                  Category Catalog Distribution ({categoryBreakdown.length})
+                </div>
+              </div>
+              {categoryBreakdown.length === 0 ? (
+                <p style={{ color: 'var(--admin-text-dim)', padding: '1.5rem' }}>No category data available.</p>
+              ) : (
+                <>
+                  <div style={{ height: 260, width: '100%', marginTop: '1rem', marginBottom: '1.5rem' }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={categoryBreakdown}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                        <XAxis dataKey="name" stroke="#64748b" fontSize={11} />
+                        <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+                        <Tooltip contentStyle={{ backgroundColor: '#0e121b', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12 }} />
+                        <Bar dataKey="productCount" name="Products" fill="#c5a059" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="admin-table-container">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Category</th>
+                          <th>Slug</th>
+                          <th style={{ textAlign: 'right' }}>Products</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {categoryBreakdown.map((c) => (
+                          <tr key={c.slug}>
+                            <td style={{ fontWeight: 700 }}>{c.name}</td>
+                            <td style={{ color: 'var(--admin-text-dim)' }}>{c.slug}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--admin-gold)' }}>{c.productCount}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'inventory' && (
+            <div className="admin-card">
+              <div className="admin-card-header">
+                <div className="admin-card-title">
+                  <Boxes size={18} color="var(--admin-blue)" />
+                  Low Stock & Out-of-Stock Items ({lowOrOutItems.length})
+                </div>
               </div>
               <div className="admin-table-container">
                 <table className="admin-table">
                   <thead>
                     <tr>
-                      <th>Gateway</th>
-                      <th>Share</th>
-                      <th>Volume</th>
+                      <th>Product</th>
+                      <th>Brand</th>
+                      <th>Current Stock</th>
+                      <th>Threshold</th>
                       <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {paymentMethodStats.map((p, idx) => (
-                      <tr key={idx}>
-                        <td style={{ fontWeight: 600 }}>{p.method}</td>
-                        <td style={{ fontWeight: 800, color: 'var(--admin-gold)' }}>{p.share}</td>
-                        <td>{p.amount}</td>
-                        <td>
-                          <span className="badge-status active">{p.status}</span>
+                    {lowOrOutItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.75rem' }}>
+                          {(inventory?.items || []).length === 0
+                            ? 'No products in catalog yet.'
+                            : 'All catalog SKUs are above their low-stock thresholds.'}
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      lowOrOutItems.map((p) => (
+                        <tr key={p.id}>
+                          <td style={{ fontWeight: 700 }}>{p.name}</td>
+                          <td>{p.brand}</td>
+                          <td style={{ fontWeight: 800, color: Number(p.stock) <= 0 ? '#ff4444' : '#ffaa00' }}>{p.stock}</td>
+                          <td>{p.lowStockThreshold || 5}</td>
+                          <td>
+                            <span className={`badge-status ${Number(p.stock) <= 0 ? 'cancelled' : 'pending'}`}>
+                              {Number(p.stock) <= 0 ? 'OUT OF STOCK' : 'LOW STOCK'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
+          )}
 
+          {activeTab === 'audit' && (
             <div className="admin-card">
               <div className="admin-card-header">
-                <div className="admin-card-title">Monthly Revenue Ledger</div>
+                <div className="admin-card-title">
+                  <ShieldCheck size={18} color="var(--admin-gold)" />
+                  Administrative Security & Audit Trail ({auditLogs.length})
+                </div>
               </div>
               <div className="admin-table-container">
                 <table className="admin-table">
                   <thead>
                     <tr>
-                      <th>Month</th>
-                      <th>Orders</th>
-                      <th>Gross Revenue</th>
-                      <th>Profit Margin</th>
+                      <th>Timestamp</th>
+                      <th>Actor</th>
+                      <th>Action</th>
+                      <th>Entity</th>
+                      <th>Details</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {monthlyRevenueData.map((row, idx) => (
-                      <tr key={idx}>
-                        <td style={{ fontWeight: 600 }}>{row.month}</td>
-                        <td>{row.orders}</td>
-                        <td style={{ fontWeight: 800, color: 'var(--admin-gold)' }}>
-                          {formatCurrency(row.revenue)}
-                        </td>
-                        <td style={{ color: '#00e676', fontWeight: 700 }}>
-                          {formatCurrency(row.profit)}
+                    {auditLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.75rem' }}>
+                          No administrative audit events logged yet.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      auditLogs.map((log) => (
+                        <tr key={log.id}>
+                          <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                            {new Date(log.createdAt).toLocaleString('en-IN')}
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{log.actorEmail || 'System'}</td>
+                          <td><span className="badge-status active">{log.action}</span></td>
+                          <td style={{ fontSize: '0.78rem' }}>{log.entityType} {log.entityId ? `#${String(log.entityId).slice(0, 8)}` : ''}</td>
+                          <td style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
+                            {log.metadata ? JSON.stringify(log.metadata) : '—'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
-          </div>
+          )}
         </>
-      )}
-
-      {/* ── TAB 2: PRODUCTS & SPARES ── */}
-      {activeTab === 'products' && (
-        <>
-          <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
-            <div className="admin-card-header">
-              <div className="admin-card-title">
-                <Package size={18} color="var(--admin-gold)" />
-                Sales Volume by Category
-              </div>
-            </div>
-            <div style={{ height: 280, width: '100%', marginTop: '1rem' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={categoryRevenueData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="category" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} tickFormatter={(v) => `₹${v / 1000}k`} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#0e121b', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12 }}
-                    formatter={(val) => `₹${Number(val).toLocaleString('en-IN')}`}
-                  />
-                  <Bar dataKey="sales" name="Revenue (₹)" fill="#c5a059" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          <div className="admin-card">
-            <div className="admin-card-header">
-              <div className="admin-card-title">Top-Selling Performance Spares</div>
-            </div>
-            <div className="admin-table-container">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Part Name</th>
-                    <th>Category</th>
-                    <th>Units Sold</th>
-                    <th>Gross Revenue</th>
-                    <th>Return / Refund Rate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td style={{ fontWeight: 700 }}>High-Flow Washable Air Filter</td>
-                    <td>Air Filters</td>
-                    <td>38 units</td>
-                    <td style={{ color: 'var(--admin-gold)', fontWeight: 800 }}>₹94,962</td>
-                    <td><span className="badge-status active">0.0%</span></td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 700 }}>Sintered Front Brake Pad Set</td>
-                    <td>Brake Parts</td>
-                    <td>45 units</td>
-                    <td style={{ color: 'var(--admin-gold)', fontWeight: 800 }}>₹85,455</td>
-                    <td><span className="badge-status active">0.4%</span></td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 700 }}>Track-Spec Auxiliary LED Kit</td>
-                    <td>Lighting</td>
-                    <td>21 units</td>
-                    <td style={{ color: 'var(--admin-gold)', fontWeight: 800 }}>₹73,479</td>
-                    <td><span className="badge-status active">0.0%</span></td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 700 }}>DID Brass Heavy-Duty Drive Chain</td>
-                    <td>Chain & Sprocket</td>
-                    <td>14 units</td>
-                    <td style={{ color: 'var(--admin-gold)', fontWeight: 800 }}>₹82,586</td>
-                    <td><span className="badge-status active">0.0%</span></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* ── TAB 3: INVENTORY TURNOVER ── */}
-      {activeTab === 'inventory' && (
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div className="admin-card-title">
-              <Boxes size={18} color="var(--admin-blue)" />
-              Inventory Velocity & Reorder Recommendations
-            </div>
-          </div>
-          <div className="admin-table-container">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Product Category</th>
-                  <th>Current Stock Units</th>
-                  <th>Monthly Run Rate</th>
-                  <th>Days of Supply</th>
-                  <th>Recommended Reorder</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td style={{ fontWeight: 700 }}>High-Flow Air Filters</td>
-                  <td>25 units</td>
-                  <td>38 / month</td>
-                  <td><span className="badge-status pending">19 Days</span></td>
-                  <td style={{ color: '#00e676', fontWeight: 700 }}>Order +50 units</td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 700 }}>Sintered Brake Pads</td>
-                  <td>4 units</td>
-                  <td>45 / month</td>
-                  <td><span className="badge-status cancelled">3 Days (CRITICAL)</span></td>
-                  <td style={{ color: '#ff4444', fontWeight: 800 }}>Order +75 units immediately</td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 700 }}>LED Auxiliary Lighting</td>
-                  <td>18 units</td>
-                  <td>21 / month</td>
-                  <td><span className="badge-status active">26 Days</span></td>
-                  <td style={{ color: '#00e676', fontWeight: 700 }}>Order +25 units</td>
-                </tr>
-                <tr>
-                  <td style={{ fontWeight: 700 }}>CNC Bar-End Mirrors</td>
-                  <td>0 units</td>
-                  <td>19 / month</td>
-                  <td><span className="badge-status cancelled">0 Days (STOCKOUT)</span></td>
-                  <td style={{ color: '#ff4444', fontWeight: 800 }}>Order +30 units immediately</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ── TAB 4: ORDER ANALYTICS ── */}
-      {activeTab === 'orders' && (
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div className="admin-card-title">Order Lifecycle & Fulfillment Status</div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', padding: '1rem 0' }}>
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                Average Dispatch Time
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', marginTop: 4 }}>
-                4.2 Hours
-              </div>
-              <div style={{ fontSize: '0.75rem', color: '#00e676' }}>Same-day dispatch rate: 94%</div>
-            </div>
-
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                Delivery Success Rate
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#00e676', marginTop: 4 }}>
-                98.8%
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>Through Delhivery & Bluedart</div>
-            </div>
-
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                Cancellation Rate
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#00e676', marginTop: 4 }}>
-                1.2%
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>Significantly below industry avg</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── TAB 5: CUSTOMER COHORTS ── */}
-      {activeTab === 'customers' && (
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div className="admin-card-title">Customer Acquisition & Retention Metrics</div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.25rem', padding: '1rem 0' }}>
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                New Customer Registrations
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fff', marginTop: 4 }}>
-                +84 Riders
-              </div>
-              <div style={{ fontSize: '0.75rem', color: '#00e676' }}>+15% increase in 30 days</div>
-            </div>
-
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                Repeat Buyer Rate
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--admin-gold)', marginTop: 4 }}>
-                41.6%
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>High brand affinity & trust</div>
-            </div>
-
-            <div style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
-              <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
-                Customer Lifetime Value (LTV)
-              </div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: '#00e676', marginTop: 4 }}>
-                ₹8,450
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>Average spend per rider</div>
-            </div>
-          </div>
-        </div>
       )}
     </AdminLayout>
   )

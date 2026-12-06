@@ -1,109 +1,82 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import {
   Boxes,
-  Search,
   AlertTriangle,
-  CheckCircle,
   XCircle,
+  Search,
   RefreshCw,
+  Edit3,
   Plus,
   Minus,
-  Edit3,
   History,
-  TrendingDown,
   DollarSign,
-  Package,
   X,
-  ArrowUpDown,
 } from 'lucide-react'
-import AdminLayout from './AdminLayout.jsx'
-import { productsApi } from '../../services/api.js'
+import AdminLayout from './AdminLayout'
+import { inventoryApi, unwrapApiData } from '../../services/api'
 
 export default function AdminInventory() {
   const [products, setProducts] = useState([])
+  const [transactions, setTransactions] = useState([])
+  const [metrics, setMetrics] = useState({
+    totalSKUs: 0,
+    lowStockCount: 0,
+    outOfStockCount: 0,
+    valuation: 0,
+  })
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [search, setSearch] = useState('')
-  const [stockFilter, setStockFilter] = useState('ALL') // ALL | LOW | OUT | HEALTHY
+  const [stockFilter, setStockFilter] = useState('ALL')
+  const [toastMessage, setToastMessage] = useState('')
+
   const [adjustModalOpen, setAdjustModalOpen] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState(null)
   const [newStock, setNewStock] = useState('')
   const [adjustReason, setAdjustReason] = useState('Restock / Supplier Shipment Received')
   const [adjustNotes, setAdjustNotes] = useState('')
-  const [toastMessage, setToastMessage] = useState('')
-  const [historyLog, setHistoryLog] = useState([
-    {
-      id: 'inv-log-1',
-      date: new Date(Date.now() - 3600000 * 2).toISOString(),
-      product: 'High-Flow Air Filter - RE Classic 350',
-      sku: 'MDC-AF-001',
-      prevStock: 10,
-      newStock: 35,
-      delta: '+25',
-      reason: 'Restock / Supplier Shipment Received',
-      admin: 'Super Admin',
-    },
-    {
-      id: 'inv-log-2',
-      date: new Date(Date.now() - 86400000).toISOString(),
-      product: 'Sintered Front Brake Pads - KTM Duke 390',
-      sku: 'MDC-BP-002',
-      prevStock: 14,
-      newStock: 4,
-      delta: '-10',
-      reason: 'Physical Stocktake Audit Adjustment',
-      admin: 'Super Admin',
-    },
-  ])
+  const [saving, setSaving] = useState(false)
 
   function showToast(msg) {
     setToastMessage(msg)
-    setTimeout(() => setToastMessage(''), 4000)
+    setTimeout(() => setToastMessage(''), 3200)
   }
 
-  async function loadInventory() {
+  const loadInventory = useCallback(async () => {
+    setLoading(true)
+    setError('')
     try {
-      setLoading(true)
-      const res = await productsApi.getAll({ limit: 100 })
-      if (res?.data?.items) {
-        setProducts(res.data.items)
-      } else {
-        // Fallback default sample inventory for smooth preview
-        setProducts([
-          { id: 'prod-1', name: 'High-Flow Washable Air Filter', sku: 'MDC-AF-001', brand: 'MOTO DC Racing', category: 'air-filters', price: 2499, stock: 25, status: 'ACTIVE' },
-          { id: 'prod-2', name: 'Sintered Front Brake Pad Set', sku: 'MDC-BP-002', brand: 'Brembo Racing', category: 'brake-parts', price: 1899, stock: 4, status: 'ACTIVE' },
-          { id: 'prod-3', name: 'Track-Spec High-Output LED Headlamp', sku: 'MDC-LT-003', brand: 'NightRider LED', category: 'lighting', price: 3499, stock: 18, status: 'ACTIVE' },
-          { id: 'prod-4', name: 'CNC Billet Bar-End Mirrors', sku: 'MDC-MR-004', brand: 'Rizoma Machined', category: 'mirrors', price: 4299, stock: 0, status: 'ACTIVE' },
-          { id: 'prod-5', name: 'Brass-Coated X-Ring Chain & Sprocket', sku: 'MDC-CS-005', brand: 'DID Racing', category: 'chain-sprocket', price: 5899, stock: 3, status: 'ACTIVE' },
-          { id: 'prod-6', name: 'CO2 Rapid Puncture Repair Kit', sku: 'MDC-PK-006', brand: 'Pitshop Armor', category: 'puncture-kits', price: 1299, stock: 42, status: 'ACTIVE' },
-        ])
-      }
+      const data = unwrapApiData(await inventoryApi.getStatus())
+      const items = Array.isArray(data?.items) ? data.items : []
+      setProducts(items)
+      setTransactions(Array.isArray(data?.transactions) ? data.transactions : [])
+      setMetrics({
+        totalSKUs: Number(data?.totalSKUs ?? items.length),
+        lowStockCount: Number(data?.lowStockCount ?? items.filter((p) => Number(p.stock) > 0 && Number(p.stock) <= (p.lowStockThreshold || 5)).length),
+        outOfStockCount: Number(data?.outOfStockCount ?? items.filter((p) => Number(p.stock) <= 0).length),
+        valuation: Number(data?.valuation ?? items.reduce((s, p) => s + Number(p.price || 0) * Number(p.stock || 0), 0)),
+      })
     } catch (err) {
-      console.error('Failed to load inventory', err)
+      console.error('Failed to load inventory status', err)
+      setError(err.message || 'Unable to load inventory status')
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     loadInventory()
-  }, [])
+  }, [loadInventory])
 
-  // Calculations
-  const totalProducts = products.length
-  const lowStockCount = products.filter((p) => Number(p.stock) > 0 && Number(p.stock) <= 5).length
-  const outOfStockCount = products.filter((p) => Number(p.stock) <= 0).length
-  const healthyStockCount = products.filter((p) => Number(p.stock) > 5).length
-  const totalValuation = products.reduce((acc, p) => acc + (Number(p.price || 0) * Number(p.stock || 0)), 0)
-
-  // Filtered List
   const filteredProducts = products.filter((p) => {
     const hay = `${p.name || ''} ${p.sku || ''} ${p.brand || ''} ${p.category || ''}`.toLowerCase()
     const matchesSearch = !search || hay.includes(search.toLowerCase())
     const stockNum = Number(p.stock || 0)
+    const lowThreshold = Number(p.lowStockThreshold || 5)
     let matchesStock = true
-    if (stockFilter === 'LOW') matchesStock = stockNum > 0 && stockNum <= 5
+    if (stockFilter === 'LOW') matchesStock = stockNum > 0 && stockNum <= lowThreshold
     else if (stockFilter === 'OUT') matchesStock = stockNum <= 0
-    else if (stockFilter === 'HEALTHY') matchesStock = stockNum > 5
+    else if (stockFilter === 'HEALTHY') matchesStock = stockNum > lowThreshold
     return matchesSearch && matchesStock
   })
 
@@ -124,37 +97,21 @@ export default function AdminInventory() {
       return
     }
 
+    setSaving(true)
     try {
       const prevStock = Number(selectedProduct.stock || 0)
       const deltaNum = stockVal - prevStock
       const deltaStr = deltaNum >= 0 ? `+${deltaNum}` : `${deltaNum}`
+      const combinedReason = adjustNotes.trim() ? `${adjustReason} — ${adjustNotes.trim()}` : adjustReason
 
-      // Call API
-      await productsApi.updateStock(selectedProduct.id, stockVal)
-
-      // Update local state
-      setProducts((prev) =>
-        prev.map((p) => (p.id === selectedProduct.id ? { ...p, stock: stockVal } : p))
-      )
-
-      // Add to audit trail
-      const newLog = {
-        id: `inv-log-${Date.now()}`,
-        date: new Date().toISOString(),
-        product: selectedProduct.name,
-        sku: selectedProduct.sku || `MDC-${selectedProduct.id}`,
-        prevStock,
-        newStock: stockVal,
-        delta: deltaStr,
-        reason: adjustReason,
-        admin: 'Store Admin',
-      }
-      setHistoryLog((prev) => [newLog, ...prev])
-
+      await inventoryApi.adjustStock(selectedProduct.id, stockVal, combinedReason)
       showToast(`Stock updated for ${selectedProduct.name} (${deltaStr} units)`)
       setAdjustModalOpen(false)
+      await loadInventory()
     } catch (err) {
       alert(err.message || 'Failed to update stock quantity')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -162,23 +119,10 @@ export default function AdminInventory() {
     const current = Number(product.stock || 0)
     const target = Math.max(0, current + step)
     try {
-      await productsApi.updateStock(product.id, target)
-      setProducts((prev) =>
-        prev.map((p) => (p.id === product.id ? { ...p, stock: target } : p))
-      )
-      const newLog = {
-        id: `inv-log-${Date.now()}`,
-        date: new Date().toISOString(),
-        product: product.name,
-        sku: product.sku || `MDC-${product.id}`,
-        prevStock: current,
-        newStock: target,
-        delta: step > 0 ? `+${step}` : `${step}`,
-        reason: step > 0 ? 'Quick Restock Increment' : 'Quick Stock Deduct',
-        admin: 'Store Admin',
-      }
-      setHistoryLog((prev) => [newLog, ...prev])
+      const reason = step > 0 ? 'Quick Restock Increment' : 'Quick Stock Deduct'
+      await inventoryApi.adjustStock(product.id, target, reason)
       showToast(`Quick stock updated: ${product.name} → ${target}`)
+      await loadInventory()
     } catch (err) {
       alert(err.message || 'Quick adjust failed')
     }
@@ -186,7 +130,6 @@ export default function AdminInventory() {
 
   return (
     <AdminLayout title="Inventory & Stock Control">
-      {/* ── Toast Alert ── */}
       {toastMessage && (
         <div
           style={{
@@ -206,16 +149,22 @@ export default function AdminInventory() {
         </div>
       )}
 
-      {/* ── Key Inventory Metrics ── */}
+      {error && (
+        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+          {error}
+        </div>
+      )}
+
+      {/* Key Inventory Metrics */}
       <div className="admin-grid-metrics" style={{ marginBottom: '1.5rem' }}>
         <div className="admin-metric-card">
           <div className="admin-metric-header">
             <span className="admin-metric-label">Total SKUs</span>
             <div className="admin-metric-icon">
-              <Package size={18} color="var(--admin-gold)" />
+              <PackageIcon />
             </div>
           </div>
-          <div className="admin-metric-value">{totalProducts}</div>
+          <div className="admin-metric-value">{metrics.totalSKUs}</div>
           <div className="admin-metric-trend">Catalog Items Monitored</div>
         </div>
 
@@ -226,11 +175,11 @@ export default function AdminInventory() {
               <AlertTriangle size={18} color="#ffaa00" />
             </div>
           </div>
-          <div className="admin-metric-value" style={{ color: lowStockCount > 0 ? '#ffaa00' : '#fff' }}>
-            {lowStockCount}
+          <div className="admin-metric-value" style={{ color: metrics.lowStockCount > 0 ? '#ffaa00' : '#fff' }}>
+            {metrics.lowStockCount}
           </div>
           <div className="admin-metric-trend" style={{ color: '#ffaa00' }}>
-            5 units or fewer remaining
+            At or below low-stock threshold
           </div>
         </div>
 
@@ -241,11 +190,11 @@ export default function AdminInventory() {
               <XCircle size={18} color="#ff4444" />
             </div>
           </div>
-          <div className="admin-metric-value" style={{ color: outOfStockCount > 0 ? '#ff4444' : '#fff' }}>
-            {outOfStockCount}
+          <div className="admin-metric-value" style={{ color: metrics.outOfStockCount > 0 ? '#ff4444' : '#fff' }}>
+            {metrics.outOfStockCount}
           </div>
           <div className="admin-metric-trend" style={{ color: '#ff4444' }}>
-            Requires immediate reorder
+            Requires restock
           </div>
         </div>
 
@@ -257,22 +206,21 @@ export default function AdminInventory() {
             </div>
           </div>
           <div className="admin-metric-value" style={{ color: '#00e676' }}>
-            ₹{totalValuation.toLocaleString('en-IN')}
+            ₹{Number(metrics.valuation || 0).toLocaleString('en-IN')}
           </div>
           <div className="admin-metric-trend">At current unit price</div>
         </div>
       </div>
 
-      {/* ── Main Inventory Table Card ── */}
+      {/* Main Inventory Table Card */}
       <div className="admin-card">
         <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: '1rem' }}>
           <div className="admin-card-title">
             <Boxes size={20} color="var(--admin-gold)" />
-            Real-Time Stock Roster
+            Live Stock Roster
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            {/* Search */}
             <div style={{ position: 'relative', minWidth: 240 }}>
               <Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--admin-text-dim)' }} />
               <input
@@ -285,7 +233,6 @@ export default function AdminInventory() {
               />
             </div>
 
-            {/* Quick Stock Filter Tabs */}
             <div style={{ display: 'flex', gap: '4px', background: 'rgba(255,255,255,0.04)', padding: '3px', borderRadius: 8 }}>
               {['ALL', 'HEALTHY', 'LOW', 'OUT'].map((tab) => (
                 <button
@@ -319,7 +266,6 @@ export default function AdminInventory() {
           </div>
         </div>
 
-        {/* Inventory Table */}
         <div className="admin-table-container">
           <table className="admin-table">
             <thead>
@@ -343,14 +289,15 @@ export default function AdminInventory() {
               ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={7} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '2rem' }}>
-                    No products match the filter criteria.
+                    {products.length === 0 ? 'No products in catalog yet. Add a product first.' : 'No products match the filter criteria.'}
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((p) => {
                   const stockNum = Number(p.stock || 0)
+                  const lowThreshold = Number(p.lowStockThreshold || 5)
                   const isOut = stockNum <= 0
-                  const isLow = stockNum > 0 && stockNum <= 5
+                  const isLow = stockNum > 0 && stockNum <= lowThreshold
                   const badgeClass = isOut ? 'cancelled' : isLow ? 'pending' : 'active'
                   const statusLabel = isOut ? 'OUT OF STOCK' : isLow ? 'LOW STOCK' : 'IN STOCK'
 
@@ -359,13 +306,13 @@ export default function AdminInventory() {
                       <td>
                         <div style={{ fontWeight: 700, color: '#fff' }}>{p.name}</div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
-                          SKU: {p.sku || `MDC-${p.id}`}
+                          SKU: {p.sku || `MDC-${String(p.id).slice(0, 8)}`}
                         </div>
                       </td>
                       <td>
-                        <div style={{ fontSize: '0.82rem' }}>{p.brand || 'Pitshop Spec'}</div>
+                        <div style={{ fontSize: '0.82rem' }}>{p.brand || 'Moto DC'}</div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'capitalize' }}>
-                          {(p.category || 'Spare Part').replace(/-/g, ' ')}
+                          {String(p.category || 'Spare Part').replace(/-/g, ' ')}
                         </div>
                       </td>
                       <td style={{ fontWeight: 600 }}>₹{Number(p.price || 0).toLocaleString('en-IN')}</td>
@@ -445,7 +392,7 @@ export default function AdminInventory() {
         </div>
       </div>
 
-      {/* ── Inventory Adjustment History Log ── */}
+      {/* Inventory Adjustment History Log */}
       <div className="admin-card" style={{ marginTop: '1.5rem' }}>
         <div className="admin-card-header">
           <div className="admin-card-title">
@@ -453,7 +400,7 @@ export default function AdminInventory() {
             Stock Adjustment Audit Trail
           </div>
           <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
-            Recorded administrative stock changes
+            Persisted PostgreSQL inventory ledger
           </span>
         </div>
 
@@ -465,41 +412,56 @@ export default function AdminInventory() {
                 <th>Product & SKU</th>
                 <th>Previous → New</th>
                 <th>Delta</th>
-                <th>Adjustment Reason</th>
-                <th>Authorized Admin</th>
+                <th>Reason / Reference</th>
               </tr>
             </thead>
             <tbody>
-              {historyLog.map((log) => (
-                <tr key={log.id}>
-                  <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
-                    {new Date(log.date).toLocaleString('en-IN')}
+              {transactions.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.5rem' }}>
+                    No inventory adjustments recorded yet.
                   </td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{log.product}</div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>{log.sku}</div>
-                  </td>
-                  <td style={{ fontWeight: 600 }}>
-                    {log.prevStock} → <span style={{ color: '#fff' }}>{log.newStock}</span>
-                  </td>
-                  <td
-                    style={{
-                      fontWeight: 800,
-                      color: log.delta.startsWith('+') ? '#00e676' : '#ff4444',
-                    }}
-                  >
-                    {log.delta}
-                  </td>
-                  <td style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>{log.reason}</td>
-                  <td style={{ fontSize: '0.78rem' }}>{log.admin}</td>
                 </tr>
-              ))}
+              ) : (
+                transactions.map((tx) => {
+                  const deltaNum = Number(tx.delta || 0)
+                  const deltaLabel = deltaNum >= 0 ? `+${deltaNum}` : `${deltaNum}`
+                  return (
+                    <tr key={tx.id}>
+                      <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                        {new Date(tx.createdAt).toLocaleString('en-IN')}
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{tx.product?.name || tx.productId}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
+                          {tx.product?.sku || tx.product?.brand || ''}
+                        </div>
+                      </td>
+                      <td style={{ fontWeight: 600 }}>
+                        {tx.previousStock} → <span style={{ color: '#fff' }}>{tx.newStock}</span>
+                      </td>
+                      <td
+                        style={{
+                          fontWeight: 800,
+                          color: deltaNum >= 0 ? '#00e676' : '#ff4444',
+                        }}
+                      >
+                        {deltaLabel}
+                      </td>
+                      <td style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
+                        {tx.reason}
+                        {tx.referenceId ? ` (${tx.referenceId})` : ''}
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* ── Stock Adjustment Modal ── */}
+      {/* Stock Adjustment Modal */}
       {adjustModalOpen && selectedProduct && (
         <div
           style={{
@@ -555,7 +517,7 @@ export default function AdminInventory() {
                   {selectedProduct.name}
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
-                  SKU: {selectedProduct.sku || `MDC-${selectedProduct.id}`} · Current Units: {selectedProduct.stock}
+                  SKU: {selectedProduct.sku || `MDC-${String(selectedProduct.id).slice(0, 8)}`} · Current Units: {selectedProduct.stock}
                 </div>
               </div>
 
@@ -613,8 +575,8 @@ export default function AdminInventory() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="admin-btn admin-btn-primary">
-                  Confirm Stock Update
+                <button type="submit" className="admin-btn admin-btn-primary" disabled={saving}>
+                  {saving ? 'Updating…' : 'Confirm Stock Update'}
                 </button>
               </div>
             </form>
@@ -623,4 +585,8 @@ export default function AdminInventory() {
       )}
     </AdminLayout>
   )
+}
+
+function PackageIcon() {
+  return <Boxes size={18} color="var(--admin-gold)" />
 }

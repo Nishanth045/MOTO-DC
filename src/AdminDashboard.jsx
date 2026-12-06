@@ -23,6 +23,7 @@ import {
     Tag,
 } from 'lucide-react'
 import './admin.css'
+import { API_ORIGIN } from './lib/apiOrigin.js'
 
 function formatPrice(value) {
     if (typeof value === 'number') return `₹${value.toLocaleString('en-IN')}`
@@ -31,7 +32,7 @@ function formatPrice(value) {
     return `₹${(num || 0).toLocaleString('en-IN')}`
 }
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+const API = API_ORIGIN
 
 function adminFetch(path, options = {}) {
     const token = localStorage.getItem('moto-dc-access-token')

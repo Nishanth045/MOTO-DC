@@ -11,6 +11,24 @@
 import { env } from '../config/environment.js'
 
 let _prisma = null
+let _connectPromise = null
+
+function normalizeDatabaseUrl(rawUrl) {
+    try {
+        const u = new URL(rawUrl)
+        if (u.hostname.includes('pooler.supabase.com')) {
+            if (!u.searchParams.has('connection_limit')) u.searchParams.set('connection_limit', '3')
+            if (!u.searchParams.has('pool_timeout')) u.searchParams.set('pool_timeout', '20')
+            if (!u.searchParams.has('connect_timeout')) u.searchParams.set('connect_timeout', '15')
+            if (u.port === '6543' && !u.searchParams.has('pgbouncer')) {
+                u.searchParams.set('pgbouncer', 'true')
+            }
+        }
+        return u.toString()
+    } catch {
+        return rawUrl
+    }
+}
 
 export async function getPrisma() {
     // Never connect during test runs — tests use the in-memory store.
@@ -24,39 +42,49 @@ export async function getPrisma() {
         return null
     }
 
-    if (!_prisma) {
-        const { PrismaClient } = await import('@prisma/client')
-        _prisma = new PrismaClient({
-            log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
-            datasources: {
-                db: {
-                    url: env.DATABASE_URL,
+    if (_prisma) return _prisma
+
+    if (!_connectPromise) {
+        _connectPromise = (async () => {
+            const { PrismaClient } = await import('@prisma/client')
+            const client = new PrismaClient({
+                log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
+                datasources: {
+                    db: {
+                        url: normalizeDatabaseUrl(env.DATABASE_URL),
+                    },
                 },
-            },
-        })
-
-        // Verify connectivity on first boot so startup fails fast
-        // rather than silently falling back to the in-memory store.
-        try {
-            await _prisma.$connect()
-        } catch (err) {
-            console.error('[prisma] Failed to connect to database:', err.message)
-            _prisma = null
-            throw err
-        }
-
-        // Graceful shutdown: release connection pool cleanly.
-        for (const signal of ['SIGINT', 'SIGTERM']) {
-            process.once(signal, async () => {
-                if (_prisma) {
-                    await _prisma.$disconnect()
-                    _prisma = null
-                }
             })
-        }
+
+            try {
+                await client.$connect()
+            } catch (firstErr) {
+                await new Promise((r) => setTimeout(r, 600))
+                try {
+                    await client.$connect()
+                } catch (err) {
+                    console.error('[prisma] Failed to connect to database:', err.message)
+                    await client.$disconnect().catch(() => {})
+                    throw err
+                }
+            }
+
+            _prisma = client
+            for (const signal of ['SIGINT', 'SIGTERM']) {
+                process.once(signal, async () => {
+                    if (_prisma) {
+                        await _prisma.$disconnect().catch(() => {})
+                        _prisma = null
+                    }
+                })
+            }
+            return _prisma
+        })().finally(() => {
+            _connectPromise = null
+        })
     }
 
-    return _prisma
+    return _connectPromise
 }
 
 /**
