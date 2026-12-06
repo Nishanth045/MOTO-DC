@@ -2034,6 +2034,22 @@ function App() {
             </main>
           }
         />
+        <Route
+          path="*"
+          element={
+            <main id="main-content" className="not-found-page" tabIndex="-1">
+              <div className="not-found-inner">
+                <p className="eyebrow">404 &bull; PAGE NOT FOUND</p>
+                <h1>Page Not Found</h1>
+                <p>The page or part link you requested does not exist on Moto DC.</p>
+                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap', marginTop: '1.25rem' }}>
+                  <Link to="/" className="button button-primary">Back to Home</Link>
+                  <Link to="/collections/all" className="button button-secondary">Browse All Parts</Link>
+                </div>
+              </div>
+            </main>
+          }
+        />
       </Routes>
 
       {/* ── 12. Professional Footer (Navy Blue #142D4E) ── */}

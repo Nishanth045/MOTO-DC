@@ -398,6 +398,7 @@ router.post('/inventory/adjust', async (request, response, next) => {
     try {
         const parsed = z.object({
             productId: z.string().min(1),
+            variantId: z.string().min(1).optional().nullable(),
             newStock: z.coerce.number().int().nonnegative().optional(),
             delta: z.coerce.number().int().optional(),
             reason: z.string().trim().max(160).optional(),
@@ -409,6 +410,7 @@ router.post('/inventory/adjust', async (request, response, next) => {
 
         const result = await dbAdjustInventory({
             productId: parsed.data.productId,
+            variantId: parsed.data.variantId ?? null,
             newStock: parsed.data.newStock,
             delta: parsed.data.delta,
             reason: parsed.data.reason || 'MANUAL_ADJUSTMENT',

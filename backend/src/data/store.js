@@ -27,7 +27,7 @@ export const bikeBrands = [
     {
         id: "honda",
         name: "Honda",
-        logo: "https://logo.clearbit.com/honda.com",
+        logo: "/brands/honda.jpg",
         models: [
             { id: "shine", name: "Shine", image: "/assets/hero.png" },
             { id: "sp125", name: "SP 125", image: "/assets/hero.png" },
@@ -39,7 +39,7 @@ export const bikeBrands = [
     {
         id: "hero",
         name: "Hero",
-        logo: "https://logo.clearbit.com/heromotocorp.com",
+        logo: "/brands/hero.jpg",
         models: [
             { id: "splendor-plus", name: "Splendor Plus", image: "/assets/hero.png" },
             { id: "glamour", name: "Glamour", image: "/assets/hero.png" },
@@ -50,7 +50,7 @@ export const bikeBrands = [
     {
         id: "tvs",
         name: "TVS",
-        logo: "https://logo.clearbit.com/tvsmotor.com",
+        logo: "/brands/tvs.jpg",
         models: [
             { id: "raider", name: "Raider", image: "/assets/hero.png" },
             { id: "apache160", name: "Apache RTR 160", image: "/assets/hero.png" },
@@ -61,7 +61,7 @@ export const bikeBrands = [
     {
         id: "bajaj",
         name: "Bajaj",
-        logo: "https://logo.clearbit.com/bajajauto.com",
+        logo: "/brands/bajaj.jpg",
         models: [
             { id: "pulsar150", name: "Pulsar 150", image: "/assets/hero.png" },
             { id: "pulsarns200", name: "Pulsar NS200", image: "/assets/hero.png" },
@@ -72,7 +72,7 @@ export const bikeBrands = [
     {
         id: "yamaha",
         name: "Yamaha",
-        logo: "https://logo.clearbit.com/yamaha-motor.com",
+        logo: "/brands/yamaha.jpg",
         models: [
             { id: "mt15", name: "MT-15", image: "/assets/hero.png" },
             { id: "r15v4", name: "R15 V4", image: "/assets/hero.png" },
@@ -83,7 +83,7 @@ export const bikeBrands = [
     {
         id: "royal-enfield",
         name: "Royal Enfield",
-        logo: "https://logo.clearbit.com/royalenfield.com",
+        logo: "/brands/royal-enfield.jpg",
         models: [
             { id: "classic350", name: "Classic 350", image: "/assets/hero.png" },
             { id: "hunter350", name: "Hunter 350", image: "/assets/hero.png" },

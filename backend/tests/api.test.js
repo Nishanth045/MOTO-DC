@@ -1910,5 +1910,95 @@ test('combined hosting allows same-origin requests, blocks untrusted origins wit
     }
 })
 
+test('admin inventory adjustment updates variant stock and summed product stock cleanly', async () => {
+    const adminReg = await request('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Inv Admin', email: 'inv-variant-admin@example.com', password: 'SecurePass1' }),
+    })
+    assert.equal(adminReg.status, 201)
+    users.get('email:inv-variant-admin@example.com').role = 'ADMIN'
+    const adminLogin = await request('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'inv-variant-admin@example.com', password: 'SecurePass1' }),
+    })
+    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+
+    const createdIds = []
+    try {
+        // Single-variant product auto-resolves its active variant
+        const singleRes = await request('/api/v1/admin/products', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({
+                name: 'Inv Single Variant Shield',
+                brand: 'Moto DC',
+                category: 'accessories',
+                price: 990,
+                stock: 5,
+                fitmentType: 'UNIVERSAL',
+                variants: [{ optionName: 'Finish', label: 'Matte Black', sku: 'INV-SHD-BLK', price: 990, stock: 5 }],
+            }),
+        })
+        assert.equal(singleRes.status, 201)
+        const singleProd = (await singleRes.json()).data
+        createdIds.push(singleProd.id)
+
+        const singleAdj = await request('/api/v1/admin/inventory/adjust', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ productId: singleProd.id, delta: 2, reason: 'RESTOCK' }),
+        })
+        assert.equal(singleAdj.status, 200)
+        const singleAdjData = (await singleAdj.json()).data
+        assert.equal(singleAdjData.product.stock, 7)
+        assert.equal(singleAdjData.product.variants[0].stock, 7)
+
+        // Multi-variant product requires variantId and sums active variant stock
+        const multiRes = await request('/api/v1/admin/products', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({
+                name: 'Inv Multi Helmet',
+                brand: 'Axor',
+                category: 'helmets',
+                price: 3000,
+                stock: 5,
+                fitmentType: 'UNIVERSAL',
+                variants: [
+                    { optionName: 'Size', label: 'M', sku: 'INV-HLM-M', price: 3000, stock: 2 },
+                    { optionName: 'Size', label: 'L', sku: 'INV-HLM-L', price: 3200, stock: 3 },
+                ],
+            }),
+        })
+        assert.equal(multiRes.status, 201)
+        const multiProd = (await multiRes.json()).data
+        createdIds.push(multiProd.id)
+
+        const missingVarAdj = await request('/api/v1/admin/inventory/adjust', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ productId: multiProd.id, newStock: 10 }),
+        })
+        assert.equal(missingVarAdj.status, 400)
+        assert.equal((await missingVarAdj.json()).error.code, 'VARIANT_REQUIRED')
+
+        const varM = multiProd.variants.find((v) => v.label === 'M')
+        const varAdj = await request('/api/v1/admin/inventory/adjust', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ productId: multiProd.id, variantId: varM.id, newStock: 8 }),
+        })
+        assert.equal(varAdj.status, 200)
+        const varAdjData = (await varAdj.json()).data
+        assert.equal(varAdjData.product.variants.find((v) => v.label === 'M').stock, 8)
+        assert.equal(varAdjData.product.stock, 11) // 8 (M) + 3 (L)
+    } finally {
+        for (const id of createdIds) {
+            const idx = products.findIndex((item) => item.id === id)
+            if (idx >= 0) products.splice(idx, 1)
+        }
+    }
+})
+
 test.after(() => server.close())
 

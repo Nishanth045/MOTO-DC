@@ -167,8 +167,13 @@ export const usersApi = {
 export const inventoryApi = {
   getStatus: () => apiClient.get('/admin/inventory'),
   getTransactions: (limit = 50) => apiClient.get('/admin/inventory/transactions', { params: { limit } }),
-  adjustStock: (productId, newStock, reason) =>
-    apiClient.post('/admin/inventory/adjust', { productId, newStock, reason }),
+  adjustStock: (productId, newStock, reason, variantId = null) =>
+    apiClient.post('/admin/inventory/adjust', {
+      productId,
+      newStock,
+      reason,
+      ...(variantId ? { variantId } : {}),
+    }),
 }
 
 export const analyticsApi = {

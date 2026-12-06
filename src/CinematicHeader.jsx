@@ -511,6 +511,7 @@ export default function CinematicHeader({
               title="Track & View Orders"
               aria-label="Track orders"
             >
+              <Package size={17} />
               <span className="mdc-action-label">Orders</span>
             </button>
 

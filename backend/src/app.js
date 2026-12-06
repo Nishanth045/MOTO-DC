@@ -120,9 +120,17 @@ if (!isTestEnvironment) {
     const adminLoginLimiter = makeLimiter({ windowMs: 15 * 60 * 1000, limit: 5 })
     const adminOtpLimiter = makeLimiter({ windowMs: 5 * 60 * 1000, limit: 10 })
     const adminResendLimiter = makeLimiter({ windowMs: 10 * 60 * 1000, limit: 3 })
-    const checkoutLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 20 })
-    const readLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 300 })
-    const defaultLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 150 })
+    const checkoutLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 30 })
+    const readLimiter = makeLimiter({ windowMs: 60 * 1000, limit: 1000 })
+    const defaultLimiter = makeLimiter({
+        windowMs: 60 * 1000,
+        limit: 600,
+        skip: (request) =>
+            request.method === 'GET' &&
+            ['/v1/products', '/v1/bikes', '/v1/categories', '/v1/payments/config', '/v1/auth/otp/capabilities'].some(
+                (prefix) => request.path.startsWith(prefix)
+            ),
+    })
 
     app.use('/api/v1/auth/otp/request', otpLimiter)
     app.use('/api/v1/auth/email-otp/request', otpLimiter)

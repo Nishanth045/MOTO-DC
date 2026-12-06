@@ -6,7 +6,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/hero.webp",
     "featuredModel": "Xpulse 210",
     "name": "Hero",
-    "logo": "https://logo.clearbit.com/heromotocorp.com",
+    "logo": "/brands/hero.jpg",
     "color": "#003087",
     "modelsCount": 10,
     "models": [
@@ -77,7 +77,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/honda.webp",
     "featuredModel": "H'ness CB350",
     "name": "Honda",
-    "logo": "https://logo.clearbit.com/honda.com",
+    "logo": "/brands/honda.jpg",
     "color": "#CC0000",
     "modelsCount": 10,
     "models": [
@@ -148,7 +148,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/tvs.webp",
     "featuredModel": "Apache RR 310",
     "name": "TVS",
-    "logo": "https://logo.clearbit.com/tvsmotor.com",
+    "logo": "/brands/tvs.jpg",
     "color": "#E31836",
     "modelsCount": 10,
     "models": [
@@ -219,7 +219,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/royal-enfield.webp",
     "featuredModel": "Classic 350",
     "name": "Royal Enfield",
-    "logo": "https://logo.clearbit.com/royalenfield.com",
+    "logo": "/brands/royal-enfield.jpg",
     "color": "#8B1A1A",
     "modelsCount": 10,
     "models": [
@@ -290,7 +290,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/yamaha.webp",
     "featuredModel": "R15 V4",
     "name": "Yamaha",
-    "logo": "https://logo.clearbit.com/yamaha-motor.com",
+    "logo": "/brands/yamaha.jpg",
     "color": "#0033A0",
     "modelsCount": 10,
     "models": [
@@ -361,7 +361,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/bajaj.webp",
     "featuredModel": "Pulsar NS200",
     "name": "Bajaj",
-    "logo": "https://logo.clearbit.com/bajajauto.com",
+    "logo": "/brands/bajaj.jpg",
     "color": "#003087",
     "modelsCount": 10,
     "models": [
@@ -432,7 +432,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/ktm.webp",
     "featuredModel": "Duke 390",
     "name": "KTM",
-    "logo": "https://logo.clearbit.com/ktm.com",
+    "logo": "/brands/ktm.jpg",
     "color": "#FF6600",
     "modelsCount": 10,
     "models": [
@@ -503,7 +503,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/suzuki.webp",
     "featuredModel": "Hayabusa",
     "name": "Suzuki",
-    "logo": "https://logo.clearbit.com/suzuki.com",
+    "logo": "/brands/suzuki.jpg",
     "color": "#003087",
     "modelsCount": 9,
     "models": [
@@ -568,7 +568,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/kawasaki.webp",
     "featuredModel": "Ninja 650",
     "name": "Kawasaki",
-    "logo": "https://logo.clearbit.com/kawasaki.com",
+    "logo": "/brands/kawasaki.jpg",
     "color": "#009900",
     "modelsCount": 10,
     "models": [
@@ -639,7 +639,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/bmw-motorrad.webp",
     "featuredModel": "S 1000 RR",
     "name": "BMW Motorrad",
-    "logo": "https://logo.clearbit.com/bmw-motorrad.com",
+    "logo": "/brands/bmw-motorrad.jpg",
     "color": "#0066CC",
     "modelsCount": 9,
     "models": [
@@ -704,7 +704,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/triumph.webp",
     "featuredModel": "Speed 400",
     "name": "Triumph",
-    "logo": "https://logo.clearbit.com/triumphmotorcycles.com",
+    "logo": "/brands/triumph.jpg",
     "color": "#CC0000",
     "modelsCount": 9,
     "models": [
@@ -769,7 +769,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/harley-davidson.webp",
     "featuredModel": "X440",
     "name": "Harley-Davidson",
-    "logo": "https://logo.clearbit.com/harley-davidson.com",
+    "logo": "/brands/harley-davidson.jpg",
     "color": "#FF6600",
     "modelsCount": 8,
     "models": [
@@ -828,7 +828,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/benelli.webp",
     "featuredModel": "TRK 502",
     "name": "Benelli",
-    "logo": "https://logo.clearbit.com/benelli.com",
+    "logo": "/brands/benelli.jpg",
     "color": "#C00000",
     "modelsCount": 6,
     "models": [
@@ -875,7 +875,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/jawa.webp",
     "featuredModel": "Jawa 42",
     "name": "Jawa",
-    "logo": "https://logo.clearbit.com/jawamotorcycles.com",
+    "logo": "/brands/jawa.jpg",
     "color": "#8B0000",
     "modelsCount": 6,
     "models": [
@@ -922,7 +922,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/yezdi.webp",
     "featuredModel": "Adventure",
     "name": "Yezdi",
-    "logo": "https://logo.clearbit.com/yezdi.com",
+    "logo": "/brands/yezdi.jpg",
     "color": "#CC0033",
     "modelsCount": 5,
     "models": [
@@ -963,7 +963,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/aprilia.webp",
     "featuredModel": "RS 457",
     "name": "Aprilia",
-    "logo": "https://logo.clearbit.com/aprilia.com",
+    "logo": "/brands/aprilia.jpg",
     "color": "#CC0000",
     "modelsCount": 8,
     "models": [
@@ -1022,7 +1022,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/ducati.webp",
     "featuredModel": "Panigale V4",
     "name": "Ducati",
-    "logo": "https://logo.clearbit.com/ducati.com",
+    "logo": "/brands/ducati.jpg",
     "color": "#CC0000",
     "modelsCount": 8,
     "models": [
@@ -1081,7 +1081,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/cfmoto.webp",
     "featuredModel": "450SR",
     "name": "CFMoto",
-    "logo": "https://logo.clearbit.com/cfmoto.com",
+    "logo": "/brands/cfmoto.jpg",
     "color": "#005BAC",
     "modelsCount": 5,
     "models": [
@@ -1122,7 +1122,7 @@ export const bikeCompanies = [
     "image": "/images/bikes/keeway.webp",
     "featuredModel": "K300 R",
     "name": "Keeway",
-    "logo": "https://logo.clearbit.com/keeway.com",
+    "logo": "/brands/keeway.jpg",
     "color": "#C00000",
     "modelsCount": 5,
     "models": [

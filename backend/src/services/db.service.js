@@ -1176,17 +1176,79 @@ export async function dbDeleteFitment(id) {
     return { id }
 }
 
-export async function dbAdjustInventory({ productId, newStock, delta, reason = 'MANUAL_ADJUSTMENT', actorId = null, referenceId = null }) {
+export async function dbAdjustInventory({ productId, variantId = null, newStock, delta, reason = 'MANUAL_ADJUSTMENT', actorId = null, referenceId = null }) {
     const prisma = await prismaOrNull()
     if (prisma) {
         return prisma.$transaction(async (tx) => {
-            const product = await tx.product.findFirst({ where: { id: productId, isDeleted: false } })
+            const product = await tx.product.findFirst({
+                where: { id: productId, isDeleted: false },
+                include: { variants: true },
+            })
             if (!product) {
                 const err = new Error('Product not found')
                 err.statusCode = 404
                 err.code = 'PRODUCT_NOT_FOUND'
                 throw err
             }
+
+            const variants = Array.isArray(product.variants) ? product.variants : []
+            if (variants.length > 0) {
+                const activeVariants = variants.filter((v) => v.status === 'ACTIVE')
+                let targetVariant = null
+                if (variantId) {
+                    targetVariant = variants.find((v) => v.id === variantId) || null
+                    if (!targetVariant) {
+                        const err = new Error('Product variant not found')
+                        err.statusCode = 404
+                        err.code = 'VARIANT_NOT_FOUND'
+                        throw err
+                    }
+                } else if (activeVariants.length === 1) {
+                    targetVariant = activeVariants[0]
+                } else {
+                    const err = new Error('Select a specific product variant when adjusting stock on a multi-variant item')
+                    err.statusCode = 400
+                    err.code = 'VARIANT_REQUIRED'
+                    throw err
+                }
+
+                const prevVarStock = Number(targetVariant.stock || 0)
+                const nextVarStock = newStock !== undefined ? Number(newStock) : prevVarStock + Number(delta || 0)
+                if (nextVarStock < 0) {
+                    const err = new Error('Resulting variant stock cannot be negative')
+                    err.statusCode = 409
+                    err.code = 'INSUFFICIENT_STOCK'
+                    throw err
+                }
+
+                await tx.productVariant.update({
+                    where: { id: targetVariant.id },
+                    data: { stock: nextVarStock },
+                })
+                const refreshedVariants = await tx.productVariant.findMany({
+                    where: { productId, status: 'ACTIVE' },
+                })
+                const nextTotalStock = refreshedVariants.reduce((sum, v) => sum + Number(v.stock || 0), 0)
+
+                const updated = await tx.product.update({
+                    where: { id: productId },
+                    data: { stock: nextTotalStock },
+                    include: PRODUCT_INCLUDE,
+                })
+                const txLog = await tx.inventoryTransaction.create({
+                    data: {
+                        productId,
+                        delta: nextVarStock - prevVarStock,
+                        previousStock: prevVarStock,
+                        newStock: nextVarStock,
+                        reason: `${reason} (${targetVariant.label})`,
+                        actorId,
+                        referenceId,
+                    },
+                })
+                return { product: serializeDbProduct(updated), transaction: txLog }
+            }
+
             const nextStock = newStock !== undefined ? Number(newStock) : product.stock + Number(delta || 0)
             if (nextStock < 0) {
                 const err = new Error('Resulting stock cannot be negative')
@@ -1216,6 +1278,53 @@ export async function dbAdjustInventory({ productId, newStock, delta, reason = '
 
     const product = memProducts.find((p) => p.id === productId && !p.isDeleted)
     if (!product) return null
+
+    if (Array.isArray(product.variants) && product.variants.length > 0) {
+        const activeVariants = product.variants.filter((v) => (v.status || 'ACTIVE') === 'ACTIVE')
+        let targetVariant = null
+        if (variantId) {
+            targetVariant = product.variants.find((v) => v.id === variantId) || null
+            if (!targetVariant) {
+                const err = new Error('Product variant not found')
+                err.statusCode = 404
+                err.code = 'VARIANT_NOT_FOUND'
+                throw err
+            }
+        } else if (activeVariants.length === 1) {
+            targetVariant = activeVariants[0]
+        } else {
+            const err = new Error('Select a specific product variant when adjusting stock on a multi-variant item')
+            err.statusCode = 400
+            err.code = 'VARIANT_REQUIRED'
+            throw err
+        }
+
+        const prevVar = Number(targetVariant.stock || 0)
+        const nextVar = newStock !== undefined ? Number(newStock) : prevVar + Number(delta || 0)
+        if (nextVar < 0) {
+            const err = new Error('Resulting variant stock cannot be negative')
+            err.statusCode = 409
+            err.code = 'INSUFFICIENT_STOCK'
+            throw err
+        }
+        targetVariant.stock = nextVar
+        product.stock = product.variants
+            .filter((v) => (v.status || 'ACTIVE') === 'ACTIVE')
+            .reduce((sum, v) => sum + Number(v.stock || 0), 0)
+        const entry = {
+            id: `inv_${Date.now()}`,
+            productId,
+            delta: nextVar - prevVar,
+            previousStock: prevVar,
+            newStock: nextVar,
+            reason: `${reason} (${targetVariant.label})`,
+            actorId,
+            createdAt: new Date().toISOString(),
+        }
+        memInventoryTx.unshift(entry)
+        return { product: normalizeMemProduct(product), transaction: entry }
+    }
+
     const prev = product.stock
     const nextStock = newStock !== undefined ? Number(newStock) : prev + Number(delta || 0)
     if (nextStock < 0) {

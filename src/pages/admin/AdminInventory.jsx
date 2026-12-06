@@ -32,6 +32,7 @@ export default function AdminInventory() {
 
   const [adjustModalOpen, setAdjustModalOpen] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState(null)
+  const [selectedVariantId, setSelectedVariantId] = useState('')
   const [newStock, setNewStock] = useState('')
   const [adjustReason, setAdjustReason] = useState('Restock / Supplier Shipment Received')
   const [adjustNotes, setAdjustNotes] = useState('')
@@ -82,7 +83,15 @@ export default function AdminInventory() {
 
   function openAdjustModal(product) {
     setSelectedProduct(product)
-    setNewStock(String(product.stock ?? 0))
+    const variants = Array.isArray(product.variants) ? product.variants : []
+    if (variants.length > 0) {
+      const defVar = variants.find((v) => v.status === 'ACTIVE') || variants[0]
+      setSelectedVariantId(defVar.id)
+      setNewStock(String(defVar.stock ?? 0))
+    } else {
+      setSelectedVariantId('')
+      setNewStock(String(product.stock ?? 0))
+    }
     setAdjustReason('Restock / Supplier Shipment Received')
     setAdjustNotes('')
     setAdjustModalOpen(true)
@@ -99,13 +108,14 @@ export default function AdminInventory() {
 
     setSaving(true)
     try {
-      const prevStock = Number(selectedProduct.stock || 0)
+      const targetVariant = (selectedProduct.variants || []).find((v) => v.id === selectedVariantId)
+      const prevStock = Number(targetVariant ? targetVariant.stock : (selectedProduct.stock || 0))
       const deltaNum = stockVal - prevStock
       const deltaStr = deltaNum >= 0 ? `+${deltaNum}` : `${deltaNum}`
       const combinedReason = adjustNotes.trim() ? `${adjustReason} — ${adjustNotes.trim()}` : adjustReason
 
-      await inventoryApi.adjustStock(selectedProduct.id, stockVal, combinedReason)
-      showToast(`Stock updated for ${selectedProduct.name} (${deltaStr} units)`)
+      await inventoryApi.adjustStock(selectedProduct.id, stockVal, combinedReason, selectedVariantId || null)
+      showToast(`Stock updated for ${selectedProduct.name}${targetVariant ? ` (${targetVariant.label})` : ''} (${deltaStr} units)`)
       setAdjustModalOpen(false)
       await loadInventory()
     } catch (err) {
@@ -116,11 +126,17 @@ export default function AdminInventory() {
   }
 
   async function handleQuickStep(product, step) {
-    const current = Number(product.stock || 0)
+    const variants = Array.isArray(product.variants) ? product.variants : []
+    if (variants.length > 1) {
+      openAdjustModal(product)
+      return
+    }
+    const singleVariant = variants.length === 1 ? variants[0] : null
+    const current = Number(singleVariant ? singleVariant.stock : (product.stock || 0))
     const target = Math.max(0, current + step)
     try {
       const reason = step > 0 ? 'Quick Restock Increment' : 'Quick Stock Deduct'
-      await inventoryApi.adjustStock(product.id, target, reason)
+      await inventoryApi.adjustStock(product.id, target, reason, singleVariant?.id || null)
       showToast(`Quick stock updated: ${product.name} → ${target}`)
       await loadInventory()
     } catch (err) {
@@ -520,6 +536,31 @@ export default function AdminInventory() {
                   SKU: {selectedProduct.sku || `MDC-${String(selectedProduct.id).slice(0, 8)}`} · Current Units: {selectedProduct.stock}
                 </div>
               </div>
+
+              {Array.isArray(selectedProduct.variants) && selectedProduct.variants.length > 0 && (
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>
+                    Option / Variant *
+                  </label>
+                  <select
+                    className="admin-select"
+                    value={selectedVariantId}
+                    onChange={(e) => {
+                      const nextId = e.target.value
+                      setSelectedVariantId(nextId)
+                      const matched = selectedProduct.variants.find((v) => v.id === nextId)
+                      if (matched) setNewStock(String(matched.stock ?? 0))
+                    }}
+                    style={{ width: '100%' }}
+                  >
+                    {selectedProduct.variants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} (Current: {v.stock} · ₹{Number(v.price || 0).toLocaleString('en-IN')})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div style={{ marginBottom: 16 }}>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase', marginBottom: 6 }}>
