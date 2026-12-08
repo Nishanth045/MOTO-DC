@@ -67,6 +67,14 @@ export default function AdminLayout({ children, title = 'Dashboard' }) {
 
   return (
     <div className="admin-layout-root">
+      {sidebarOpen && (
+        <div
+          className="admin-mobile-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* ── LEFT SIDEBAR ── */}
       <aside className={`admin-sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="admin-sidebar-brand">
@@ -127,15 +135,14 @@ export default function AdminLayout({ children, title = 'Dashboard' }) {
       <div className="admin-main-wrapper">
         {/* ── TOP BAR ── */}
         <header className="admin-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+          <div className="admin-topbar-left">
             <button
               type="button"
-              className="admin-btn admin-btn-secondary"
-              style={{ display: 'inline-flex', padding: '0.4rem', border: 'none' }}
+              className="admin-sidebar-toggle"
               onClick={() => setSidebarOpen(!sidebarOpen)}
               aria-label="Toggle Navigation Menu"
             >
-              {sidebarOpen ? <X size={20} /> : <Menu size={20} />}
+              {sidebarOpen ? <X size={19} /> : <Menu size={19} />}
             </button>
             <h1 className="admin-topbar-title">{title}</h1>
           </div>
@@ -143,22 +150,14 @@ export default function AdminLayout({ children, title = 'Dashboard' }) {
           {/* Quick Search */}
           <div style={{ flex: 1, maxWidth: 360, margin: '0 1rem', display: 'none' }} className="admin-topbar-search">
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <Search size={15} style={{ position: 'absolute', left: 10, color: 'var(--admin-text-dim)' }} />
+              <Search size={15} style={{ position: 'absolute', left: 10, color: 'var(--admin-text-muted)' }} />
               <input
                 type="text"
                 placeholder="Search catalog, orders, customers..."
                 value={searchVal}
                 onChange={(e) => setSearchVal(e.target.value)}
-                style={{
-                  width: '100%',
-                  background: 'rgba(255,255,255,0.04)',
-                  border: '1px solid var(--admin-border-subtle)',
-                  borderRadius: 6,
-                  padding: '6px 12px 6px 32px',
-                  color: '#fff',
-                  fontSize: '0.8rem',
-                  outline: 'none',
-                }}
+                className="admin-input"
+                style={{ width: '100%', paddingLeft: 32, fontSize: '0.8rem' }}
               />
             </div>
           </div>
@@ -168,19 +167,9 @@ export default function AdminLayout({ children, title = 'Dashboard' }) {
             <Link
               to="/admin/live-users"
               title="Live Active Sessions"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                background: 'rgba(255,255,255,0.04)',
-                padding: '0.4rem 0.75rem',
-                borderRadius: '6px',
-                fontSize: '0.75rem',
-                color: 'var(--admin-text-muted)',
-                textDecoration: 'none',
-              }}
+              className="admin-topbar-live-pill"
             >
-              <Radio size={14} color="#00e676" />
+              <Radio size={14} color="var(--admin-green)" />
               <span>{liveCount} Live</span>
             </Link>
 
@@ -190,15 +179,15 @@ export default function AdminLayout({ children, title = 'Dashboard' }) {
               className="admin-btn admin-btn-secondary"
               target="_blank"
               rel="noopener noreferrer"
-              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+              style={{ textDecoration: 'none' }}
             >
               <ExternalLink size={14} /> Storefront
             </Link>
 
             {/* Security Badge */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(197, 160, 89, 0.1)', border: '1px solid rgba(197, 160, 89, 0.25)', padding: '0.4rem 0.8rem', borderRadius: '6px', fontSize: '0.75rem' }}>
-              <ShieldCheck size={14} color="var(--admin-gold)" />
-              <span style={{ color: 'var(--admin-gold)', fontWeight: 600 }}>Secured Admin</span>
+            <div className="admin-topbar-security-pill">
+              <ShieldCheck size={14} color="var(--admin-green)" />
+              <span>Secured Admin</span>
             </div>
           </div>
         </header>

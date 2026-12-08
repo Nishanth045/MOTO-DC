@@ -43,8 +43,8 @@ export default function AdminLiveUsers() {
       <div
         className="admin-card"
         style={{
-          background: 'rgba(16, 185, 129, 0.06)',
-          border: '1px solid rgba(16, 185, 129, 0.25)',
+          background: '#ECFDF5',
+          border: '1px solid #A7F3D0',
           padding: '1rem 1.25rem',
           marginBottom: '1.5rem',
           display: 'flex',
@@ -55,10 +55,10 @@ export default function AdminLiveUsers() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Activity size={20} color="#00e676" />
+          <Activity size={20} color="var(--admin-green)" />
           <div>
-            <div style={{ fontWeight: 800, color: '#fff', fontSize: '0.95rem' }}>
-              Database-Backed Session & Audit Monitor
+            <div style={{ fontWeight: 800, color: 'var(--admin-navy)', fontSize: '0.95rem' }}>
+              Database-Backed Session &amp; Audit Monitor
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
               Auto-refreshes every 30s from Supabase PostgreSQL · Last sync: {lastSync}
@@ -74,7 +74,7 @@ export default function AdminLiveUsers() {
       <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
         <div className="admin-card-header">
           <div className="admin-card-title">
-            <Users size={18} color="var(--admin-gold)" />
+            <Users size={18} color="var(--admin-red)" />
             Recent User Sign-Ins ({recentlySignedIn.length})
           </div>
         </div>
@@ -106,8 +106,8 @@ export default function AdminLiveUsers() {
                 recentlySignedIn.map((u) => (
                   <tr key={u.id}>
                     <td>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{u.name || 'Rider'}</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>{u.email}</div>
+                      <div style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{u.name || 'Rider'}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>{u.email}</div>
                     </td>
                     <td><span className="badge-status active">{u.role}</span></td>
                     <td>
@@ -117,7 +117,7 @@ export default function AdminLiveUsers() {
                     </td>
                     <td>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem' }}>
-                        <Clock size={13} color="var(--admin-gold)" />
+                        <Clock size={13} color="var(--admin-navy)" />
                         {new Date(u.lastLoginAt).toLocaleString('en-IN')}
                       </span>
                     </td>

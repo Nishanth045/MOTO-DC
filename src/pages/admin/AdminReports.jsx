@@ -70,7 +70,11 @@ export default function AdminReports() {
   const dailyTrend = Array.isArray(analytics?.dailyTrend) ? analytics.dailyTrend : []
   const byStatus = analytics?.byStatus || {}
   const paymentBreakdown = Array.isArray(analytics?.paymentBreakdown) ? analytics.paymentBreakdown : []
-  const categoryBreakdown = Array.isArray(report?.categoryBreakdown) ? report.categoryBreakdown : []
+  const categoryBreakdown = (Array.isArray(report?.categoryBreakdown) ? report.categoryBreakdown : []).map((c, idx) => {
+    const displayName = c.name || c.category || 'Uncategorized'
+    const displaySlug = c.slug || displayName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `cat-${idx}`
+    return { ...c, name: displayName, slug: displaySlug }
+  })
   const recentOrders = Array.isArray(report?.recentOrders) ? report.recentOrders : []
   const lowOrOutItems = (inventory?.items || []).filter(
     (p) => Number(p.stock || 0) <= Number(p.lowStockThreshold || 5)
@@ -108,24 +112,16 @@ export default function AdminReports() {
 
   return (
     <AdminLayout title="Business Analytics & Reports">
+      <div className="admin-summary-scope admin-reports-page">
       {error && (
-        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <div className="admin-alert-error">
           {error}
         </div>
       )}
 
       {/* Header Action Bar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '1rem',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <div style={{ display: 'flex', gap: 6, background: 'rgba(255,255,255,0.04)', padding: 4, borderRadius: 8, flexWrap: 'wrap' }}>
+      <div className="admin-reports-toolbar">
+        <div className="admin-reports-tabs" role="tablist" aria-label="Report sections">
           {[
             { id: 'sales', label: 'Sales & Orders', icon: <TrendingUp size={14} /> },
             { id: 'catalog', label: 'Catalog & Categories', icon: <Package size={14} /> },
@@ -135,20 +131,10 @@ export default function AdminReports() {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
               onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                border: 'none',
-                background: activeTab === tab.id ? 'var(--admin-gold)' : 'transparent',
-                color: activeTab === tab.id ? '#000' : 'var(--admin-text-muted)',
-                fontWeight: 700,
-                fontSize: '0.78rem',
-                padding: '8px 14px',
-                borderRadius: 6,
-                cursor: 'pointer',
-              }}
+              className={`admin-reports-tab ${activeTab === tab.id ? 'is-active' : ''}`}
             >
               {tab.icon}
               <span>{tab.label}</span>
@@ -156,7 +142,7 @@ export default function AdminReports() {
           ))}
         </div>
 
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <div className="admin-reports-actions">
           <button type="button" className="admin-btn admin-btn-secondary" onClick={loadReports} style={{ fontSize: '0.8rem' }}>
             <RefreshCw size={14} /> Refresh
           </button>
@@ -177,22 +163,22 @@ export default function AdminReports() {
         <>
           {activeTab === 'sales' && (
             <>
-              <div className="admin-grid-metrics" style={{ marginBottom: '1.5rem' }}>
+              <div className="admin-grid-metrics">
                 <div className="admin-metric-card">
                   <div className="admin-metric-header">
                     <span className="admin-metric-label">Gross Sales Volume</span>
-                    <div className="admin-metric-icon"><DollarSign size={18} color="var(--admin-gold)" /></div>
+                    <div className="admin-metric-icon admin-metric-icon--red"><DollarSign size={18} /></div>
                   </div>
-                  <div className="admin-metric-value" style={{ color: 'var(--admin-gold)' }}>
+                  <div className="admin-metric-value admin-metric-value--navy">
                     {formatCurrency(report?.salesVolume ?? analytics?.sales)}
                   </div>
-                  <div className="admin-metric-trend">Confirmed & non-cancelled revenue</div>
+                  <div className="admin-metric-trend">Confirmed &amp; non-cancelled revenue</div>
                 </div>
 
                 <div className="admin-metric-card">
                   <div className="admin-metric-header">
                     <span className="admin-metric-label">Total Orders</span>
-                    <div className="admin-metric-icon"><ShoppingCart size={18} color="var(--admin-blue)" /></div>
+                    <div className="admin-metric-icon admin-metric-icon--navy"><ShoppingCart size={18} /></div>
                   </div>
                   <div className="admin-metric-value">{report?.totalOrders ?? analytics?.orders ?? 0}</div>
                   <div className="admin-metric-trend">{report?.activeOrdersCount ?? 0} currently in fulfillment</div>
@@ -201,7 +187,7 @@ export default function AdminReports() {
                 <div className="admin-metric-card">
                   <div className="admin-metric-header">
                     <span className="admin-metric-label">Average Order Value</span>
-                    <div className="admin-metric-icon"><TrendingUp size={18} color="#00e676" /></div>
+                    <div className="admin-metric-icon admin-metric-icon--green"><TrendingUp size={18} /></div>
                   </div>
                   <div className="admin-metric-value">{formatCurrency(report?.averageOrderValue)}</div>
                   <div className="admin-metric-trend">Live DB average</div>
@@ -210,7 +196,7 @@ export default function AdminReports() {
                 <div className="admin-metric-card">
                   <div className="admin-metric-header">
                     <span className="admin-metric-label">Registered Customers</span>
-                    <div className="admin-metric-icon"><Package size={18} color="#a855f7" /></div>
+                    <div className="admin-metric-icon admin-metric-icon--blue"><Package size={18} /></div>
                   </div>
                   <div className="admin-metric-value">{report?.totalCustomers ?? 0}</div>
                   <div className="admin-metric-trend">{report?.totalProducts ?? 0} total catalog SKUs</div>
@@ -220,33 +206,41 @@ export default function AdminReports() {
               <div className="admin-card" style={{ marginBottom: '1.5rem' }}>
                 <div className="admin-card-header">
                   <div className="admin-card-title">
-                    <TrendingUp size={18} color="var(--admin-gold)" />
+                    <TrendingUp size={18} color="var(--admin-red)" />
                     Daily Order Revenue Trend
                   </div>
                 </div>
                 {dailyTrend.length === 0 ? (
-                  <p style={{ color: 'var(--admin-text-dim)', padding: '1.5rem 0' }}>
+                  <p style={{ color: 'var(--admin-text-muted)', padding: '1.5rem 0' }}>
                     No order revenue points recorded yet. Orders placed via checkout will plot automatically.
                   </p>
                 ) : (
                   <div style={{ height: 280, width: '100%', marginTop: '1rem' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={dailyTrend} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                        <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
-                        <YAxis stroke="#64748b" fontSize={11} tickFormatter={(v) => `₹${v}`} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                        <XAxis dataKey="date" stroke="#64748B" fontSize={11} />
+                        <YAxis stroke="#64748B" fontSize={11} tickFormatter={(v) => `₹${v}`} />
                         <Tooltip
-                          contentStyle={{ backgroundColor: '#0e121b', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12 }}
+                          contentStyle={{
+                            backgroundColor: '#FFFFFF',
+                            borderColor: '#E2E8F0',
+                            borderRadius: 8,
+                            boxShadow: '0 10px 25px rgba(20, 45, 78, 0.12)',
+                            color: '#142D4E',
+                            fontSize: 12,
+                          }}
+                          labelStyle={{ color: '#142D4E', fontWeight: 700 }}
                           formatter={(val) => formatCurrency(val)}
                         />
-                        <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#c5a059" fill="rgba(197,160,89,0.22)" strokeWidth={2} />
+                        <Area type="monotone" dataKey="revenue" name="Revenue" stroke="#142D4E" fill="rgba(20, 45, 78, 0.14)" strokeWidth={2.5} activeDot={{ r: 6, fill: '#D62828' }} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem' }}>
+              <div className="admin-reports-split-grid">
                 <div className="admin-card">
                   <div className="admin-card-header">
                     <div className="admin-card-title">Payment Gateway Breakdown</div>
@@ -264,17 +258,17 @@ export default function AdminReports() {
                       <tbody>
                         {paymentBreakdown.length === 0 ? (
                           <tr>
-                            <td colSpan={4} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.25rem' }}>
+                            <td colSpan={4} style={{ textAlign: 'center', color: 'var(--admin-text-muted)', padding: '1.25rem' }}>
                               No payment records yet.
                             </td>
                           </tr>
                         ) : (
                           paymentBreakdown.map((p, idx) => (
                             <tr key={idx}>
-                              <td style={{ fontWeight: 700 }}>{p.provider}</td>
+                              <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{p.provider}</td>
                               <td><span className="badge-status active">{p.status}</span></td>
                               <td>{p.count}</td>
-                              <td style={{ fontWeight: 700, color: 'var(--admin-gold)' }}>{formatCurrency(p.amount)}</td>
+                              <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{formatCurrency(p.amount)}</td>
                             </tr>
                           ))
                         )}
@@ -298,15 +292,15 @@ export default function AdminReports() {
                       <tbody>
                         {Object.keys(byStatus).length === 0 ? (
                           <tr>
-                            <td colSpan={2} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.25rem' }}>
+                            <td colSpan={2} style={{ textAlign: 'center', color: 'var(--admin-text-muted)', padding: '1.25rem' }}>
                               No orders recorded yet.
                             </td>
                           </tr>
                         ) : (
                           Object.entries(byStatus).map(([status, count]) => (
                             <tr key={status}>
-                              <td style={{ fontWeight: 700 }}>{status}</td>
-                              <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--admin-gold)' }}>{count}</td>
+                              <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{status}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--admin-navy)' }}>{count}</td>
                             </tr>
                           ))
                         )}
@@ -322,22 +316,32 @@ export default function AdminReports() {
             <div className="admin-card">
               <div className="admin-card-header">
                 <div className="admin-card-title">
-                  <Package size={18} color="var(--admin-gold)" />
+                  <Package size={18} color="var(--admin-red)" />
                   Category Catalog Distribution ({categoryBreakdown.length})
                 </div>
               </div>
               {categoryBreakdown.length === 0 ? (
-                <p style={{ color: 'var(--admin-text-dim)', padding: '1.5rem' }}>No category data available.</p>
+                <p style={{ color: 'var(--admin-text-muted)', padding: '1.5rem' }}>No category data available.</p>
               ) : (
                 <>
                   <div style={{ height: 260, width: '100%', marginTop: '1rem', marginBottom: '1.5rem' }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={categoryBreakdown}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                        <XAxis dataKey="name" stroke="#64748b" fontSize={11} />
-                        <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                        <Tooltip contentStyle={{ backgroundColor: '#0e121b', borderColor: 'rgba(255,255,255,0.15)', borderRadius: 8, fontSize: 12 }} />
-                        <Bar dataKey="productCount" name="Products" fill="#c5a059" radius={[4, 4, 0, 0]} />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                        <XAxis dataKey="name" stroke="#64748B" fontSize={11} />
+                        <YAxis stroke="#64748B" fontSize={11} allowDecimals={false} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#FFFFFF',
+                            borderColor: '#E2E8F0',
+                            borderRadius: 8,
+                            boxShadow: '0 10px 25px rgba(20, 45, 78, 0.12)',
+                            color: '#142D4E',
+                            fontSize: 12,
+                          }}
+                          labelStyle={{ color: '#142D4E', fontWeight: 700 }}
+                        />
+                        <Bar dataKey="productCount" name="Products" fill="#D62828" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -354,9 +358,9 @@ export default function AdminReports() {
                       <tbody>
                         {categoryBreakdown.map((c) => (
                           <tr key={c.slug}>
-                            <td style={{ fontWeight: 700 }}>{c.name}</td>
-                            <td style={{ color: 'var(--admin-text-dim)' }}>{c.slug}</td>
-                            <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--admin-gold)' }}>{c.productCount}</td>
+                            <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{c.name}</td>
+                            <td className="admin-mono" style={{ color: 'var(--admin-text-muted)', fontSize: '0.78rem' }}>{c.slug}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 800, color: 'var(--admin-navy)' }}>{c.productCount}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -371,8 +375,8 @@ export default function AdminReports() {
             <div className="admin-card">
               <div className="admin-card-header">
                 <div className="admin-card-title">
-                  <Boxes size={18} color="var(--admin-blue)" />
-                  Low Stock & Out-of-Stock Items ({lowOrOutItems.length})
+                  <Boxes size={18} color="var(--admin-amber)" />
+                  Low Stock &amp; Out-of-Stock Items ({lowOrOutItems.length})
                 </div>
               </div>
               <div className="admin-table-container">
@@ -389,7 +393,7 @@ export default function AdminReports() {
                   <tbody>
                     {lowOrOutItems.length === 0 ? (
                       <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.75rem' }}>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-muted)', padding: '1.75rem' }}>
                           {(inventory?.items || []).length === 0
                             ? 'No products in catalog yet.'
                             : 'All catalog SKUs are above their low-stock thresholds.'}
@@ -398,9 +402,9 @@ export default function AdminReports() {
                     ) : (
                       lowOrOutItems.map((p) => (
                         <tr key={p.id}>
-                          <td style={{ fontWeight: 700 }}>{p.name}</td>
+                          <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{p.name}</td>
                           <td>{p.brand}</td>
-                          <td style={{ fontWeight: 800, color: Number(p.stock) <= 0 ? '#ff4444' : '#ffaa00' }}>{p.stock}</td>
+                          <td style={{ fontWeight: 800, color: Number(p.stock) <= 0 ? 'var(--admin-red)' : 'var(--admin-amber)' }}>{p.stock}</td>
                           <td>{p.lowStockThreshold || 5}</td>
                           <td>
                             <span className={`badge-status ${Number(p.stock) <= 0 ? 'cancelled' : 'pending'}`}>
@@ -420,8 +424,8 @@ export default function AdminReports() {
             <div className="admin-card">
               <div className="admin-card-header">
                 <div className="admin-card-title">
-                  <ShieldCheck size={18} color="var(--admin-gold)" />
-                  Administrative Security & Audit Trail ({auditLogs.length})
+                  <ShieldCheck size={18} color="var(--admin-navy)" />
+                  Administrative Security &amp; Audit Trail ({auditLogs.length})
                 </div>
               </div>
               <div className="admin-table-container">
@@ -438,19 +442,19 @@ export default function AdminReports() {
                   <tbody>
                     {auditLogs.length === 0 ? (
                       <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-dim)', padding: '1.75rem' }}>
+                        <td colSpan={5} style={{ textAlign: 'center', color: 'var(--admin-text-muted)', padding: '1.75rem' }}>
                           No administrative audit events logged yet.
                         </td>
                       </tr>
                     ) : (
                       auditLogs.map((log) => (
                         <tr key={log.id}>
-                          <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                          <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
                             {new Date(log.createdAt).toLocaleString('en-IN')}
                           </td>
-                          <td style={{ fontWeight: 600 }}>{log.actorEmail || 'System'}</td>
+                          <td style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>{log.actorEmail || 'System'}</td>
                           <td><span className="badge-status active">{log.action}</span></td>
-                          <td style={{ fontSize: '0.78rem' }}>{log.entityType} {log.entityId ? `#${String(log.entityId).slice(0, 8)}` : ''}</td>
+                          <td className="admin-mono" style={{ fontSize: '0.76rem' }}>{log.entityType} {log.entityId ? `#${String(log.entityId).slice(0, 8)}` : ''}</td>
                           <td style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
                             {log.metadata ? JSON.stringify(log.metadata) : '—'}
                           </td>
@@ -464,6 +468,7 @@ export default function AdminReports() {
           )}
         </>
       )}
+      </div>
     </AdminLayout>
   )
 }

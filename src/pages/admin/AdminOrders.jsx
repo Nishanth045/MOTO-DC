@@ -232,32 +232,14 @@ export default function AdminOrders() {
   return (
     <AdminLayout title="Order & Fulfillment Management">
       {toastMessage && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 20,
-            right: 20,
-            zIndex: 1000,
-            background: '#0f172a',
-            border: '1px solid var(--admin-gold)',
-            color: '#fff',
-            padding: '12px 20px',
-            borderRadius: 8,
-            boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            fontWeight: 600,
-            fontSize: '0.85rem',
-          }}
-        >
-          <CheckCircle size={16} color="var(--admin-gold)" />
+        <div className="admin-toast">
+          <CheckCircle size={16} color="#4ade80" />
           {toastMessage}
         </div>
       )}
 
       {error && (
-        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <div className="admin-alert-error">
           {error}
         </div>
       )}
@@ -284,7 +266,8 @@ export default function AdminOrders() {
               onChange={(e) => setStatusFilter(e.target.value)}
             >
               <option value="ALL">All Statuses</option>
-              <option value="PENDING">PENDING</option>
+              <option value="PAYMENT_PENDING">PAYMENT PENDING</option>
+              <option value="PAID">PAID</option>
               <option value="CONFIRMED">CONFIRMED</option>
               <option value="PROCESSING">PROCESSING</option>
               <option value="SHIPPED">SHIPPED</option>
@@ -337,23 +320,23 @@ export default function AdminOrders() {
                   return (
                     <tr key={ord.id}>
                       <td>
-                        <div style={{ fontWeight: 800, color: '#fff' }}>{ord.number}</div>
+                        <div className="admin-mono" style={{ fontWeight: 800, color: 'var(--admin-navy)' }}>{ord.number}</div>
                         {ord.trackingNumber && (
-                          <div style={{ fontSize: '0.7rem', color: 'var(--admin-text-dim)' }}>
+                          <div className="admin-mono" style={{ fontSize: '0.7rem', color: 'var(--admin-text-muted)' }}>
                             AWB: {ord.trackingNumber}
                           </div>
                         )}
                       </td>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{ord.user?.name || addr.name}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>{ord.user?.name || addr.name}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>
                           {ord.user?.email || addr.phone}
                         </div>
                       </td>
-                      <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)' }}>
+                      <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
                         {new Date(ord.createdAt).toLocaleDateString('en-IN')}
                       </td>
-                      <td style={{ fontWeight: 800, color: 'var(--admin-gold)' }}>
+                      <td style={{ fontWeight: 800, color: 'var(--admin-navy)' }}>
                         ₹{Number(ord.total || 0).toLocaleString('en-IN')}
                       </td>
                       <td>
@@ -395,50 +378,40 @@ export default function AdminOrders() {
         const payMethod = selectedOrder.payment?.method || selectedOrder.payment?.provider || 'ONLINE'
         const items = Array.isArray(selectedOrder.items) ? selectedOrder.items : []
         return (
-          <div style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem',
-          }}>
-            <div style={{
-              background: '#0d111a',
-              border: '1px solid var(--admin-border-subtle)',
-              borderRadius: 12,
-              width: '100%',
-              maxWidth: 760,
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              padding: 24,
-            }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, borderBottom: '1px solid var(--admin-border-subtle)', paddingBottom: 12 }}>
+          <div className="admin-modal-backdrop">
+            <div
+              className="admin-modal-dialog"
+              style={{
+                maxWidth: 760,
+                maxHeight: '90vh',
+                overflowY: 'auto',
+                padding: 24,
+              }}
+            >
+              <div className="admin-modal-header">
                 <div>
-                  <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+                  <h2 className="admin-modal-title admin-mono">
                     Order {selectedOrder.number}
                   </h2>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
                     Placed on {new Date(selectedOrder.createdAt).toLocaleString('en-IN')}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setDetailModalOpen(false)}
-                  style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
+                  className="admin-modal-close"
+                  aria-label="Close order details"
                 >
                   <X size={20} />
                 </button>
               </div>
 
               {/* Status & Tracking Bar */}
-              <form onSubmit={handleSaveTracking} style={{ background: 'rgba(255,255,255,0.03)', padding: 14, borderRadius: 8, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <form onSubmit={handleSaveTracking} className="admin-subpanel" style={{ padding: 14, marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between' }}>
                   <div>
-                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--admin-text-dim)', textTransform: 'uppercase' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--admin-text-muted)', textTransform: 'uppercase' }}>
                       Order Status:
                     </span>
                     <select
@@ -448,7 +421,8 @@ export default function AdminOrders() {
                       disabled={saving}
                       onChange={(e) => handleUpdateStatus(selectedOrder.id, e.target.value)}
                     >
-                      <option value="PENDING">PENDING</option>
+                      <option value="PAYMENT_PENDING">PAYMENT_PENDING</option>
+                      <option value="PAID">PAID</option>
                       <option value="CONFIRMED">CONFIRMED</option>
                       <option value="PROCESSING">PROCESSING</option>
                       <option value="SHIPPED">SHIPPED</option>
@@ -459,12 +433,12 @@ export default function AdminOrders() {
                   </div>
 
                   <div style={{ fontSize: '0.8rem' }}>
-                    <span style={{ color: 'var(--admin-text-dim)', marginRight: 6 }}>PAYMENT:</span>
+                    <span style={{ color: 'var(--admin-text-muted)', marginRight: 6 }}>PAYMENT:</span>
                     <span className={`badge-status ${String(payStatus).toLowerCase()}`}>{payMethod} · {payStatus}</span>
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 8, alignItems: 'center' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, alignItems: 'center' }}>
                   <input
                     type="text"
                     placeholder="Courier / Carrier (e.g. Delhivery)"
@@ -493,26 +467,26 @@ export default function AdminOrders() {
               </form>
 
               {/* Rider & Delivery Info */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-                <div style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid var(--admin-border-subtle)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-gold)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 16 }}>
+                <div className="admin-subpanel" style={{ padding: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-navy)' }}>
                     <User size={15} /> Customer Details
                   </div>
-                  <div style={{ fontSize: '0.82rem', color: '#fff', fontWeight: 600 }}>{selectedOrder.user?.name || addr.name}</div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--admin-navy)', fontWeight: 700 }}>{selectedOrder.user?.name || addr.name}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>Email: {selectedOrder.user?.email || '—'}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>Phone: {addr.phone}</div>
                   {selectedOrder.payment?.providerPaymentId && (
-                    <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', marginTop: 4 }}>
+                    <div className="admin-mono" style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)', marginTop: 4 }}>
                       Payment Ref: {selectedOrder.payment.providerPaymentId}
                     </div>
                   )}
                 </div>
 
-                <div style={{ background: 'rgba(255,255,255,0.02)', padding: 12, borderRadius: 8, border: '1px solid var(--admin-border-subtle)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-blue)' }}>
+                <div className="admin-subpanel" style={{ padding: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, marginBottom: 8, fontSize: '0.82rem', color: 'var(--admin-navy)' }}>
                     <MapPin size={15} /> Shipping Address
                   </div>
-                  <div style={{ fontSize: '0.8rem', color: '#fff' }}>{addr.line1 || 'No address snapshot'}</div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--admin-navy)', fontWeight: 600 }}>{addr.line1 || 'No address snapshot'}</div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
                     {[addr.city, addr.state, addr.postalCode].filter(Boolean).join(', ')}
                   </div>
@@ -520,56 +494,66 @@ export default function AdminOrders() {
               </div>
 
               {/* Order Items Table */}
-              <h4 style={{ margin: '16px 0 8px 0', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--admin-text-dim)' }}>
+              <h4 style={{ margin: '16px 0 8px 0', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--admin-text-muted)' }}>
                 Ordered Items ({items.length})
               </h4>
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Product</th>
-                    <th>Quantity</th>
-                    <th>Unit Price</th>
-                    <th style={{ textAlign: 'right' }}>Subtotal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {items.map((item, idx) => (
-                    <tr key={item.id || idx}>
-                      <td style={{ fontWeight: 600 }}>{item.product?.name || item.productId}</td>
-                      <td>{item.quantity}</td>
-                      <td>₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-gold)' }}>
-                        ₹{(Number(item.unitPrice || 0) * Number(item.quantity || 1)).toLocaleString('en-IN')}
-                      </td>
+              <div className="admin-table-container">
+                <table className="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th>Quantity</th>
+                      <th>Unit Price</th>
+                      <th style={{ textAlign: 'right' }}>Subtotal</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {items.map((item, idx) => (
+                      <tr key={item.id || idx}>
+                        <td style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>
+                          {item.product?.name || item.productId}
+                          {(item.variantLabel || item.variant?.label) && (
+                            <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
+                              Option: {item.variantLabel || item.variant?.label}
+                              {item.variant?.sku ? ` · ${item.variant.sku}` : ''}
+                            </span>
+                          )}
+                        </td>
+                        <td>{item.quantity}</td>
+                        <td>₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-navy)' }}>
+                          ₹{(Number(item.unitPrice || 0) * Number(item.quantity || 1)).toLocaleString('en-IN')}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
               {/* Totals Summary */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
                 <div style={{ width: 250, display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.82rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--admin-text-dim)' }}>Subtotal:</span>
+                    <span style={{ color: 'var(--admin-text-muted)' }}>Subtotal:</span>
                     <span>₹{Number(selectedOrder.subtotal || 0).toLocaleString('en-IN')}</span>
                   </div>
                   {Number(selectedOrder.discount || 0) > 0 && (
-                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#00e676' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--admin-green)' }}>
                       <span>Discount:</span>
                       <span>-₹{Number(selectedOrder.discount).toLocaleString('en-IN')}</span>
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--admin-text-dim)' }}>Shipping:</span>
+                    <span style={{ color: 'var(--admin-text-muted)' }}>Shipping:</span>
                     <span>₹{Number(selectedOrder.shipping || 0).toLocaleString('en-IN')}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ color: 'var(--admin-text-dim)' }}>Tax:</span>
+                    <span style={{ color: 'var(--admin-text-muted)' }}>Tax:</span>
                     <span>₹{Number(selectedOrder.tax || 0).toLocaleString('en-IN')}</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 6, fontWeight: 800, fontSize: '1rem', color: '#fff' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--admin-border-subtle)', paddingTop: 6, fontWeight: 800, fontSize: '1rem', color: 'var(--admin-navy)' }}>
                     <span>Total:</span>
-                    <span style={{ color: 'var(--admin-gold)' }}>₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}</span>
+                    <span style={{ color: 'var(--admin-red)' }}>₹{Number(selectedOrder.total || 0).toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               </div>

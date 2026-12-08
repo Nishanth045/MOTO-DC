@@ -13,6 +13,7 @@ import { env, isTestEnvironment } from './config/environment.js'
 import productsRoutes from './routes/products.routes.js'
 import bikeRoutes from './routes/bikeRoutes.js'
 import categoryRoutes from './routes/categoryRoutes.js'
+import heroBannerRoutes from './routes/heroBannerRoutes.js'
 import paymentRoutes from './routes/paymentRoutes.js'
 import cartRoutes from './routes/cart.routes.js'
 import ordersRoutes from './routes/orders.routes.js'
@@ -96,6 +97,7 @@ app.use((request, response, next) => {
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const uploadsDir = path.resolve(__dirname, '../../uploads')
 fs.mkdirSync(path.join(uploadsDir, 'products'), { recursive: true })
+fs.mkdirSync(path.join(uploadsDir, 'banners'), { recursive: true })
 app.use('/uploads', express.static(uploadsDir))
 
 // Prevent search indexing of admin endpoints
@@ -111,6 +113,13 @@ if (!isTestEnvironment) {
         return rateLimit({
             standardHeaders: 'draft-7',
             legacyHeaders: false,
+            message: {
+                success: false,
+                error: {
+                    code: 'RATE_LIMITED',
+                    message: 'Too many requests. Please wait a few minutes and try again.',
+                },
+            },
             ...options,
         })
     }
@@ -127,7 +136,7 @@ if (!isTestEnvironment) {
         limit: 600,
         skip: (request) =>
             request.method === 'GET' &&
-            ['/v1/products', '/v1/bikes', '/v1/categories', '/v1/payments/config', '/v1/auth/otp/capabilities'].some(
+            ['/v1/products', '/v1/bikes', '/v1/categories', '/v1/hero-banners', '/v1/payments/config', '/v1/auth/otp/capabilities'].some(
                 (prefix) => request.path.startsWith(prefix)
             ),
     })
@@ -195,6 +204,7 @@ app.get('/health', async (_request, response) => {
 app.use('/api/v1/products', productsRoutes)
 app.use('/api/v1/bikes', bikeRoutes)
 app.use('/api/v1/categories', categoryRoutes)
+app.use('/api/v1/hero-banners', heroBannerRoutes)
 app.use('/api/v1/fitment', bikeRoutes)
 app.use('/api/v1/payments', paymentRoutes)
 app.use('/api/v1/auth', authRoutes)
@@ -217,6 +227,7 @@ app.use('/api/admin', adminRoutes)
 app.use('/api/products', productsRoutes)
 app.use('/api/bikes', bikeRoutes)
 app.use('/api/categories', categoryRoutes)
+app.use('/api/hero-banners', heroBannerRoutes)
 app.use('/api/payments', paymentRoutes)
 app.use('/api/auth', authRoutes)
 

@@ -198,26 +198,23 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
   }
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(6px)',
-      zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem',
-    }}>
-      <div className="admin-card" style={{ width: 'min(660px, 100%)', maxHeight: '92vh', overflowY: 'auto', margin: 0, position: 'relative' }}>
-        <div className="admin-card-header">
+    <div className="admin-modal-backdrop" style={{ zIndex: 100 }}>
+      <div className="admin-modal-dialog admin-card" style={{ width: 'min(660px, 100%)', maxHeight: '92vh', overflowY: 'auto', margin: 0, position: 'relative' }}>
+        <div className="admin-modal-header" style={{ marginBottom: '1rem' }}>
           <div className="admin-card-title">{isEditing ? `Edit Product: ${product.name}` : 'Create New Product'}</div>
-          <button type="button" className="icon-button" onClick={onClose} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}>
+          <button type="button" className="admin-modal-close" onClick={onClose} aria-label="Close product modal">
             <X size={20} />
           </button>
         </div>
 
         {error && (
-          <div style={{ padding: '0.75rem', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 6, color: '#ef4444', marginBottom: '1rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="admin-alert-error" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <AlertCircle size={16} /> {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Product Name *</label>
               <input type="text" className="admin-input" style={{ width: '100%' }} value={name} onChange={(e) => setName(e.target.value)} required />
@@ -228,7 +225,7 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Category *</label>
               <select
@@ -254,7 +251,7 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 125px), 1fr))', gap: '0.75rem' }}>
             <div>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Price (₹ INR) *</label>
               <input type="number" min="0" className="admin-input" style={{ width: '100%' }} value={price} onChange={(e) => setPrice(e.target.value)} required />
@@ -283,7 +280,7 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
 
           {/* Category-Specific Attribute Inputs */}
           {categorySlug === 'helmets' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', padding: '0.75rem', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--admin-border-subtle)' }}>
+            <div className="admin-subpanel" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem', padding: '0.75rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Helmet Size</label>
                 <select className="admin-select" style={{ width: '100%' }} value={helmetSize} onChange={(e) => setHelmetSize(e.target.value)}>
@@ -302,7 +299,7 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
           )}
 
           {categorySlug === 'tyres' && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem', padding: '0.75rem', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--admin-border-subtle)' }}>
+            <div className="admin-subpanel" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '0.75rem', padding: '0.75rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Tyre Size</label>
                 <input type="text" className="admin-input" style={{ width: '100%' }} value={tyreSize} onChange={(e) => setTyreSize(e.target.value)} placeholder="90/90-17" />
@@ -325,7 +322,7 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
           )}
 
           {categorySlug === 'lighting' && (
-            <div style={{ padding: '0.75rem', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--admin-border-subtle)' }}>
+            <div className="admin-subpanel" style={{ padding: '0.75rem' }}>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Light Type</label>
               <select className="admin-select" style={{ width: '100%' }} value={lightType} onChange={(e) => setLightType(e.target.value)}>
                 <option value="">Select Light Type</option>
@@ -335,7 +332,7 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
           )}
 
           {categorySlug === 'engine-parts' && (
-            <div style={{ padding: '0.75rem', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--admin-border-subtle)' }}>
+            <div className="admin-subpanel" style={{ padding: '0.75rem' }}>
               <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--admin-text-muted)', marginBottom: 4 }}>Engine Part Type</label>
               <select className="admin-select" style={{ width: '100%' }} value={partType} onChange={(e) => setPartType(e.target.value)}>
                 <option value="">Select Part Type</option>
@@ -344,10 +341,10 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
             </div>
           )}
 
-          <div style={{ padding: '0.75rem', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid var(--admin-border-subtle)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div className="admin-subpanel" style={{ padding: '0.75rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
               <div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#fff' }}>Sellable Variants (Sizes / Tyre Options)</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--admin-navy)' }}>Sellable Variants (Sizes / Tyre Options)</div>
                 <div style={{ fontSize: '0.7rem', color: 'var(--admin-text-muted)' }}>
                   Add per-option SKU, price, and stock (e.g. M, L, XL or 90/90-17). Leave empty for a single-option product.
                 </div>
@@ -444,8 +441,8 @@ export default function AdminProductForm({ product, categories, onClose, onSaved
                   onClick={() => setSelectedImage(p.url)}
                   style={{
                     padding: 6, borderRadius: 6, cursor: 'pointer',
-                    background: selectedImage === p.url ? 'rgba(245,158,11,0.12)' : '#fff',
-                    border: `1px solid ${selectedImage === p.url ? 'var(--admin-gold)' : 'var(--admin-border-subtle)'}`,
+                    background: selectedImage === p.url ? 'var(--admin-red-soft)' : '#fff',
+                    border: `1px solid ${selectedImage === p.url ? 'var(--admin-red)' : 'var(--admin-border-subtle)'}`,
                     display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4,
                   }}
                 >

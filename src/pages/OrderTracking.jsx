@@ -81,7 +81,7 @@ export default function OrderTracking() {
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
-  const hasToken = Boolean(localStorage.getItem('moto-dc-access-token'))
+  const [hasToken, setHasToken] = useState(() => Boolean(localStorage.getItem('moto-dc-access-token')))
 
   const handleLookup = useCallback(async (orderRef) => {
     const query = String(orderRef || '').trim()
@@ -139,6 +139,42 @@ export default function OrderTracking() {
       handleLookup(initialOrderQuery)
     }
   }, [initialOrderQuery, handleLookup, loadMyOrders])
+
+  useEffect(() => {
+    const syncAuth = () => {
+      const authed = Boolean(localStorage.getItem('moto-dc-access-token'))
+      setHasToken(authed)
+      if (!authed) {
+        setMyOrdersList([])
+        setCurrentOrder(null)
+        setSearchInput('')
+        setActiveTab('my-orders')
+        setError('')
+        setHistoryError('')
+        if (searchParams.get('order') || routeOrderNumber) {
+          navigate('/orders', { replace: true })
+        }
+      } else {
+        loadMyOrders()
+        if (initialOrderQuery) {
+          handleLookup(initialOrderQuery)
+        }
+      }
+    }
+    const syncOrderUpdated = (evt) => {
+      const updated = evt?.detail
+      if (updated?.id) {
+        setCurrentOrder((prev) => (prev && prev.id === updated.id ? updated : prev))
+      }
+      loadMyOrders()
+    }
+    window.addEventListener('motodc:auth-changed', syncAuth)
+    window.addEventListener('motodc:order-updated', syncOrderUpdated)
+    return () => {
+      window.removeEventListener('motodc:auth-changed', syncAuth)
+      window.removeEventListener('motodc:order-updated', syncOrderUpdated)
+    }
+  }, [initialOrderQuery, handleLookup, loadMyOrders, navigate, searchParams, routeOrderNumber])
 
   function handleFormSubmit(e) {
     e.preventDefault()
@@ -448,6 +484,15 @@ export default function OrderTracking() {
                   >
                     <FileText size={15} /> Print Invoice
                   </button>
+                  {currentOrder.status === 'PAYMENT_PENDING' && (
+                    <button
+                      type="button"
+                      className="invoice-btn"
+                      onClick={() => window.dispatchEvent(new CustomEvent('motodc:open-payment', { detail: currentOrder }))}
+                    >
+                      <CreditCard size={15} /> Complete Payment
+                    </button>
+                  )}
                   {['PAYMENT_PENDING', 'CONFIRMED'].includes(currentOrder.status) ? (
                     <button
                       type="button"
@@ -484,8 +529,8 @@ export default function OrderTracking() {
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
                 Orders and invoices are private to your account. Sign in from the storefront header to view your orders.
               </p>
-              <button type="button" className="tracking-search-btn" style={{ margin: '0 auto' }} onClick={() => navigate('/')}>
-                Go to Storefront
+              <button type="button" className="tracking-search-btn" style={{ margin: '0 auto' }} onClick={() => window.dispatchEvent(new CustomEvent('motodc:open-auth', { detail: 'login' }))}>
+                Sign In to View Orders
               </button>
             </div>
           ) : historyLoading ? (

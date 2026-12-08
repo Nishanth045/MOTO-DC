@@ -27,7 +27,15 @@ export function errorHandler(error, request, response, next) {
         })
     }
 
-    const statusCode = error.statusCode || 500
+    // Handle oversized JSON/image payloads cleanly
+    if (error.type === 'entity.too.large' || error.status === 413) {
+        return response.status(413).json({
+            success: false,
+            error: { code: 'INVALID_IMAGE_SIZE', message: 'Image must be 4 MB or smaller' },
+        })
+    }
+
+    const statusCode = error.statusCode || error.status || 500
     const isServerError = statusCode >= 500
 
     // Structured JSON log for 5xx — parseable by any log aggregator

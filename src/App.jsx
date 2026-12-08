@@ -623,6 +623,23 @@ function App() {
 
   const clearCategory = () => applyCategory(null)
 
+  useEffect(() => {
+    const onOpenAuth = (evt) => openAuth(evt?.detail || 'login')
+    const onOpenPayment = (evt) => {
+      const targetOrder = evt?.detail
+      if (!targetOrder?.id) return
+      setPaymentError('')
+      setPaymentMethod(paymentConfig.razorpayEnabled ? 'RAZORPAY' : 'COD')
+      setPaymentOpen(targetOrder)
+    }
+    window.addEventListener('motodc:open-auth', onOpenAuth)
+    window.addEventListener('motodc:open-payment', onOpenPayment)
+    return () => {
+      window.removeEventListener('motodc:open-auth', onOpenAuth)
+      window.removeEventListener('motodc:open-payment', onOpenPayment)
+    }
+  }, [paymentConfig.razorpayEnabled])
+
   // Auth actions
   useEffect(() => {
     if (!authOpen) return
@@ -670,6 +687,7 @@ function App() {
     }
     setAccount(authData.user)
     setAuthOpen(false)
+    window.dispatchEvent(new CustomEvent('motodc:auth-changed', { detail: { account: authData.user } }))
     setToast(customMsg || (authMode === 'signup' ? 'Your Moto DC account is ready' : 'Welcome back to Moto DC'))
     window.setTimeout(() => setToast(''), 3000)
 
@@ -838,6 +856,7 @@ function App() {
     setCart([])
     setAddressesList([])
     setSelectedAddressId('')
+    window.dispatchEvent(new CustomEvent('motodc:auth-changed', { detail: { account: null } }))
     setToast('Signed out successfully')
     window.setTimeout(() => setToast(''), 2800)
   }
@@ -1033,6 +1052,12 @@ function App() {
       window.setTimeout(() => setToast(''), 3200)
       return
     }
+    if (!selectedAddressId && addressesList.length === 0) {
+      setNewAddressOpen(true)
+      setToast('Please add a delivery address before placing your order')
+      window.setTimeout(() => setToast(''), 3400)
+      return
+    }
     setCartLoading(true)
     setPaymentError('')
     try {
@@ -1064,9 +1089,11 @@ function App() {
     try {
       if (paymentMethod === 'COD') {
         const result = await payOrder(paymentOpen.id, 'COD')
-        setConfirmedOrder(result?.order || paymentOpen)
+        const completed = result?.order || paymentOpen
+        setConfirmedOrder(completed)
         setPaymentOpen(false)
         setCart([])
+        window.dispatchEvent(new CustomEvent('motodc:order-updated', { detail: completed }))
         return
       }
 
@@ -1097,9 +1124,11 @@ function App() {
               razorpay_payment_id: rzpResponse.razorpay_payment_id,
               razorpay_signature: rzpResponse.razorpay_signature,
             })
-            setConfirmedOrder(verified?.order || paymentOpen)
+            const completed = verified?.order || paymentOpen
+            setConfirmedOrder(completed)
             setPaymentOpen(false)
             setCart([])
+            window.dispatchEvent(new CustomEvent('motodc:order-updated', { detail: completed }))
           } catch (verifyErr) {
             setPaymentError(verifyErr.message || 'Signature verification failed')
           } finally {
@@ -2504,6 +2533,9 @@ function App() {
         <div className="auth-overlay" onClick={() => setAuthOpen(false)}>
           <section
             className="auth-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Moto DC Account"
             onClick={(e) => e.stopPropagation()}
             style={{ maxWidth: '470px' }}
           >

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { app } from '../src/app.js'
-import { addresses, products, refreshTokens, users } from '../src/data/store.js'
+import { addresses, coupons, products, refreshTokens, storeSettings, users } from '../src/data/store.js'
 import { env } from '../src/config/environment.js'
 import { hashPassword } from '../src/utils/password.js'
 import { expireOtpChallengeForTest } from '../src/services/auth.service.js'
@@ -1993,6 +1993,268 @@ test('admin inventory adjustment updates variant stock and summed product stock 
         assert.equal(varAdjData.product.variants.find((v) => v.label === 'M').stock, 8)
         assert.equal(varAdjData.product.stock, 11) // 8 (M) + 3 (L)
     } finally {
+        for (const id of createdIds) {
+            const idx = products.findIndex((item) => item.id === id)
+            if (idx >= 0) products.splice(idx, 1)
+        }
+    }
+})
+
+test('homepage hero banners allow admin image-only replacement with strict RBAC and server validation', async () => {
+    const cust = await customerSession('hero-banner-cust@example.com')
+    const custHeaders = { authorization: `Bearer ${cust.accessToken}` }
+
+    const adminReg = await request('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Banner Admin', email: 'hero-banner-admin@example.com', password: 'SecurePass1' }),
+    })
+    assert.equal(adminReg.status, 201)
+    users.get('email:hero-banner-admin@example.com').role = 'ADMIN'
+    const adminLogin = await request('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'hero-banner-admin@example.com', password: 'SecurePass1' }),
+    })
+    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+
+    const uploadedDiskFiles = []
+    try {
+        // 1. Public default slides check + no-store cache headers
+        const initRes = await request('/api/v1/hero-banners')
+        assert.equal(initRes.status, 200)
+        assert.match(initRes.headers.get('cache-control') || '', /no-store/i)
+        const initSlides = (await initRes.json()).data.slides
+        assert.equal(initSlides.length, 3)
+        assert.equal(initSlides[0].id, 'slide-touring')
+        assert.equal(initSlides[0].image, '/luxury_touring.jpg')
+        assert.equal(initSlides[1].image, '/luxury_armor.jpg')
+        assert.equal(initSlides[2].image, '/luxury_superbike.jpg')
+
+        // 2. Non-admin access denial (401 signed out, 403 customer)
+        assert.equal((await request('/api/v1/admin/hero-banners')).status, 401)
+        assert.equal((await request('/api/v1/admin/hero-banners', { headers: custHeaders })).status, 403)
+        assert.equal((await request('/api/v1/admin/hero-banners/slide-touring', {
+            method: 'PUT',
+            headers: custHeaders,
+            body: JSON.stringify({ image: '/luxury_armor.jpg' }),
+        })).status, 403)
+
+        // 3. Invalid image upload (non-image magic bytes & >4MB payload) leaves current banner intact
+        const badUpload = await request('/api/v1/admin/upload', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({
+                filename: 'not-an-image.png',
+                contentType: 'image/png',
+                scope: 'hero-banner',
+                dataBase64: `data:image/png;base64,${Buffer.from('not a real png file').toString('base64')}`,
+            }),
+        })
+        assert.equal(badUpload.status, 400)
+        assert.equal((await badUpload.json()).error.code, 'UNSUPPORTED_IMAGE')
+
+        const bigUpload = await request('/api/v1/admin/upload', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({
+                filename: 'too-big.png',
+                contentType: 'image/png',
+                scope: 'hero-banner',
+                dataBase64: `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(4 * 1024 * 1024 + 32)]).toString('base64')}`,
+            }),
+        })
+        assert.equal(bigUpload.status, 400)
+        assert.equal((await bigUpload.json()).error.code, 'INVALID_IMAGE_SIZE')
+
+        // Invalid PUT URL must not overwrite default banner
+        const badPut = await request('/api/v1/admin/hero-banners/slide-touring', {
+            method: 'PUT',
+            headers: adminHeaders,
+            body: JSON.stringify({ image: 'javascript:alert(1)' }),
+        })
+        assert.equal(badPut.status, 400)
+
+        // 4. Valid hero-banner upload + single slide update preserves other slides & metadata
+        const validPng = Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+            'base64'
+        )
+        const uploadRes = await request('/api/v1/admin/upload', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({
+                filename: 'highway-hero.png',
+                contentType: 'image/png',
+                scope: 'hero-banner',
+                dataBase64: `data:image/png;base64,${validPng.toString('base64')}`,
+            }),
+        })
+        assert.equal(uploadRes.status, 201)
+        const uploadedUrl = (await uploadRes.json()).data.url
+        assert.match(uploadedUrl, /^\/uploads\/banners\/banner-.*\.png$/)
+        const diskPath = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../..', uploadedUrl.replace(/^\//, ''))
+        uploadedDiskFiles.push(diskPath)
+
+        const saveRes = await request('/api/v1/admin/hero-banners/slide-touring', {
+            method: 'PUT',
+            headers: adminHeaders,
+            body: JSON.stringify({ image: uploadedUrl }),
+        })
+        assert.equal(saveRes.status, 200)
+        const saveData = (await saveRes.json()).data
+        assert.equal(saveData.slide.isCustom, true)
+
+        // Verify public endpoint reflects cache-busted replacement ONLY on slide-touring
+        const afterRes = await request('/api/v1/hero-banners')
+        assert.equal(afterRes.status, 200)
+        const afterSlides = (await afterRes.json()).data.slides
+        assert.equal(afterSlides.length, 3)
+        assert.ok(afterSlides[0].image.startsWith(`${uploadedUrl}?v=`))
+        assert.equal(afterSlides[0].title, 'BUILT FOR THE')
+        assert.equal(afterSlides[0].titleAccent, 'OPEN HIGHWAY.')
+        assert.equal(afterSlides[0].primaryCta, 'Shop Best Sellers')
+        assert.equal(afterSlides[1].image, '/luxury_armor.jpg')
+        assert.equal(afterSlides[1].isCustom, false)
+        assert.equal(afterSlides[2].image, '/luxury_superbike.jpg')
+        assert.equal(afterSlides[2].isCustom, false)
+
+        // 5. Reset single slide cleans override and deletes orphaned banner file
+        const resetRes = await request('/api/v1/admin/hero-banners/slide-touring', {
+            method: 'DELETE',
+            headers: adminHeaders,
+        })
+        assert.equal(resetRes.status, 200)
+        const finalSlides = (await (await request('/api/v1/hero-banners')).json()).data.slides
+        assert.equal(finalSlides[0].image, '/luxury_touring.jpg')
+        assert.equal(finalSlides[0].isCustom, false)
+        assert.equal(fs.existsSync(diskPath), false)
+    } finally {
+        await request('/api/v1/admin/hero-banners/slide-touring', {
+            method: 'DELETE',
+            headers: adminHeaders,
+        }).catch(() => {})
+        for (const p of uploadedDiskFiles) {
+            if (fs.existsSync(p)) {
+                try { fs.unlinkSync(p) } catch {}
+            }
+        }
+    }
+})
+
+test('admin coupons, store settings taxRatePercent, order status filtering, and refund variant stock recovery work together', async () => {
+    const adminReg = await request('/api/v1/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Ops Admin', email: 'ops-settings-admin@example.com', password: 'SecurePass1' }),
+    })
+    assert.equal(adminReg.status, 201)
+    users.get('email:ops-settings-admin@example.com').role = 'ADMIN'
+    const adminLogin = await request('/api/v1/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'ops-settings-admin@example.com', password: 'SecurePass1' }),
+    })
+    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+
+    const cust = await customerSession('ops-coupon-cust@example.com')
+    const custHeaders = { authorization: `Bearer ${cust.accessToken}` }
+    const createdIds = []
+    const prevGeneral = { ...(storeSettings.get('general') || {}) }
+
+    try {
+        // 1. Admin creates product with variant stock + percentage coupon + store tax setting
+        const prodRes = await request('/api/v1/admin/products', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({
+                name: 'Regression Test Sprocket',
+                brand: 'DID',
+                category: 'chain-sprocket',
+                price: 2000,
+                stock: 5,
+                status: 'ACTIVE',
+                fitmentType: 'UNIVERSAL',
+                variants: [{ optionName: 'Pitch', label: '520', sku: `REG-SPR-${Date.now()}`, price: 2000, stock: 5 }],
+            }),
+        })
+        assert.equal(prodRes.status, 201)
+        const prod = (await prodRes.json()).data
+        createdIds.push(prod.id)
+        const varId = prod.variants[0].id
+
+        const cpnRes = await request('/api/v1/admin/coupons', {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ code: 'RIDE10', discountType: 'PERCENT', discountValue: 10 }),
+        })
+        assert.equal(cpnRes.status, 201)
+
+        const setRes = await request('/api/v1/admin/settings', {
+            method: 'PUT',
+            headers: adminHeaders,
+            body: JSON.stringify({ freeShippingThreshold: 1500, shippingFee: 100, taxRatePercent: 10 }),
+        })
+        assert.equal(setRes.status, 200)
+
+        // 2. Customer adds variant to cart and places order with coupon
+        const addCart = await request('/api/v1/cart/items', {
+            method: 'POST',
+            headers: custHeaders,
+            body: JSON.stringify({ productId: prod.id, variantId: varId, quantity: 2 }),
+        })
+        assert.equal(addCart.status, 201)
+
+        const chk = await request('/api/v1/orders', {
+            method: 'POST',
+            headers: { ...custHeaders, 'idempotency-key': 'reg-test-order-key-1' },
+            body: JSON.stringify({ couponCode: 'RIDE10', shippingName: 'Tester', shippingCity: 'Coimbatore' }),
+        })
+        assert.equal(chk.status, 201)
+        const order = (await chk.json()).data
+        // 2 * 2000 = 4000 subtotal; 10% coupon = 400; net = 3600 (>= 1500 free shipping); 10% tax = 360; total = 3960
+        assert.equal(order.status, 'PAYMENT_PENDING')
+        assert.equal(order.subtotal, 4000)
+        assert.equal(order.discount, 400)
+        assert.equal(order.tax, 360)
+        assert.equal(order.shipping, 0)
+        assert.equal(order.total, 3960)
+
+        // Variant stock decremented from 5 -> 3
+        const prodAfterOrder = (await (await request(`/api/v1/products/${prod.id}`)).json()).data
+        assert.equal(prodAfterOrder.variants[0].stock, 3)
+
+        // 3. Filter admin orders by PAYMENT_PENDING cleanly
+        const filtPending = await request('/api/v1/admin/orders?status=PAYMENT_PENDING', { headers: adminHeaders })
+        assert.equal(filtPending.status, 200)
+        assert.ok((await filtPending.json()).data.items.some((o) => o.id === order.id))
+
+        // 4. Confirm via COD, advance status, then admin refund restores variant stock cleanly (3 -> 5)
+        const payCod = await request(`/api/v1/orders/${order.id}/pay`, {
+            method: 'POST',
+            headers: custHeaders,
+            body: JSON.stringify({ method: 'COD' }),
+        })
+        assert.equal(payCod.status, 200)
+        assert.equal((await payCod.json()).data.order.status, 'CONFIRMED')
+
+        const shipRes = await request(`/api/v1/admin/orders/${order.id}/status`, {
+            method: 'PUT',
+            headers: adminHeaders,
+            body: JSON.stringify({ status: 'SHIPPED', carrier: 'BlueDart', trackingNumber: 'BD-9988' }),
+        })
+        assert.equal(shipRes.status, 200)
+
+        const refRes = await request(`/api/v1/admin/orders/${order.id}/refund`, {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ reason: 'Regression test restore' }),
+        })
+        assert.equal(refRes.status, 200)
+        assert.equal((await refRes.json()).data.status, 'REFUNDED')
+
+        const prodAfterRefund = (await (await request(`/api/v1/products/${prod.id}`)).json()).data
+        assert.equal(prodAfterRefund.variants[0].stock, 5)
+        assert.equal(prodAfterRefund.stock, 5)
+    } finally {
+        coupons.delete('RIDE10')
+        storeSettings.set('general', prevGeneral)
         for (const id of createdIds) {
             const idx = products.findIndex((item) => item.id === id)
             if (idx >= 0) products.splice(idx, 1)

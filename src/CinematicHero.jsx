@@ -8,62 +8,58 @@ import {
   CreditCard,
   Bike,
 } from 'lucide-react'
-
-const HERO_SLIDES = [
-  {
-    id: 'slide-touring',
-    badge: 'MOTO DC PITSHOP • TOURING & EXPEDITION',
-    title: 'BUILT FOR THE',
-    titleAccent: 'OPEN HIGHWAY.',
-    desc: 'High-output LED headlamps, touring accessories, and road-ready spares engineered for long-distance reliability across every terrain.',
-    image: '/luxury_touring.jpg',
-    primaryCta: 'Shop Best Sellers',
-    primaryTarget: 'shop-parts',
-    secondaryCta: 'Select Your Bike',
-    secondaryTarget: 'find-parts',
-  },
-  {
-    id: 'slide-performance',
-    badge: 'PERFORMANCE & BRAKING HARDWARE',
-    title: 'PRECISION',
-    titleAccent: 'UPGRADES.',
-    desc: 'Direct bolt-on sintered brake pads, X-ring chain kits, high-flow air filters, and titanium slip-on exhausts built for responsive control.',
-    image: '/luxury_armor.jpg',
-    primaryCta: 'Explore Categories',
-    primaryTarget: 'categories',
-    secondaryCta: 'Shop By Bike',
-    secondaryTarget: 'find-parts',
-  },
-  {
-    id: 'slide-superbike',
-    badge: 'TRACK & STREET ESSENTIALS',
-    title: 'RIDE WITH',
-    titleAccent: 'CONFIDENCE.',
-    desc: 'Quality motorcycle spares and accessories for daily commuters, street nakeds, and flagship superbikes with pan-India dispatch.',
-    image: '/luxury_superbike.jpg',
-    primaryCta: 'View New Arrivals',
-    primaryTarget: 'new-arrivals',
-    secondaryCta: 'Browse Brands',
-    secondaryTarget: 'brands',
-  },
-]
+import { HERO_SLIDES, mergeHeroSlides } from './data/heroSlides'
+import { heroBannersApi, unwrapApiData } from './services/api'
 
 export default function CinematicHero({ scrollTo, onExploreAccessories }) {
+  const [slides, setSlides] = useState(() => mergeHeroSlides())
   const [activeSlide, setActiveSlide] = useState(0)
   const [isPaused, setIsPaused] = useState(false)
 
   useEffect(() => {
+    let cancelled = false
+    heroBannersApi
+      .getPublic()
+      .then((res) => {
+        if (cancelled) return
+        const payload = unwrapApiData(res)
+        const remoteSlides = Array.isArray(payload?.slides) ? payload.slides : []
+        if (remoteSlides.length === 0) return
+        const byId = new Map(remoteSlides.map((s) => [s.id, s]))
+        setSlides(
+          HERO_SLIDES.map((base) => {
+            const remote = byId.get(base.id)
+            if (!remote || typeof remote.image !== 'string' || !remote.image.trim()) {
+              return { ...base, defaultImage: base.image }
+            }
+            return {
+              ...base,
+              defaultImage: base.image,
+              image: remote.image,
+              isCustom: Boolean(remote.isCustom),
+              updatedAt: remote.updatedAt || null,
+            }
+          })
+        )
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
     if (isPaused) return
     const timer = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length)
+      setActiveSlide((prev) => (prev + 1) % slides.length)
     }, 5500)
     return () => window.clearInterval(timer)
-  }, [isPaused])
+  }, [isPaused, slides.length])
 
-  const nextSlide = () => setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length)
-  const prevSlide = () => setActiveSlide((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)
+  const nextSlide = () => setActiveSlide((prev) => (prev + 1) % slides.length)
+  const prevSlide = () => setActiveSlide((prev) => (prev - 1 + slides.length) % slides.length)
 
-  const current = HERO_SLIDES[activeSlide]
+  const current = slides[activeSlide] || slides[0]
 
   return (
     <section className="mdc-hero-section" id="hero" aria-label="Featured Motorcycle Banner Carousel">
@@ -73,9 +69,10 @@ export default function CinematicHero({ scrollTo, onExploreAccessories }) {
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
         >
-          {HERO_SLIDES.map((slide, idx) => (
+          {slides.map((slide, idx) => (
             <div
               key={slide.id}
+              data-hero-slide-id={slide.id}
               className={`mdc-hero-slide ${idx === activeSlide ? 'is-active' : ''}`}
               aria-hidden={idx !== activeSlide}
             >
@@ -83,6 +80,12 @@ export default function CinematicHero({ scrollTo, onExploreAccessories }) {
                 src={slide.image}
                 alt={`${slide.title} ${slide.titleAccent}`}
                 className="mdc-hero-img"
+                onError={(e) => {
+                  const fallback = slide.defaultImage || '/luxury_touring.jpg'
+                  if (fallback && !e.currentTarget.src.endsWith(fallback)) {
+                    e.currentTarget.src = fallback
+                  }
+                }}
               />
             </div>
           ))}
@@ -140,7 +143,7 @@ export default function CinematicHero({ scrollTo, onExploreAccessories }) {
           </button>
 
           <div className="mdc-hero-dots" role="tablist" aria-label="Banner slide selector">
-            {HERO_SLIDES.map((slide, idx) => (
+            {slides.map((slide, idx) => (
               <button
                 key={slide.id}
                 type="button"

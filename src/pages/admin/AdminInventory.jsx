@@ -144,39 +144,30 @@ export default function AdminInventory() {
     }
   }
 
+  const hasLowStock = metrics.lowStockCount > 0
+  const hasOutOfStock = metrics.outOfStockCount > 0
+
   return (
     <AdminLayout title="Inventory & Stock Control">
+      <div className="admin-summary-scope admin-inventory-page">
       {toastMessage && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right: 24,
-            background: 'var(--admin-gold)',
-            color: '#000',
-            fontWeight: 700,
-            padding: '12px 20px',
-            borderRadius: 8,
-            zIndex: 9999,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-          }}
-        >
+        <div className="admin-toast" style={{ top: 'auto', bottom: 24 }}>
           {toastMessage}
         </div>
       )}
 
       {error && (
-        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <div className="admin-alert-error">
           {error}
         </div>
       )}
 
       {/* Key Inventory Metrics */}
-      <div className="admin-grid-metrics" style={{ marginBottom: '1.5rem' }}>
+      <div className="admin-grid-metrics">
         <div className="admin-metric-card">
           <div className="admin-metric-header">
             <span className="admin-metric-label">Total SKUs</span>
-            <div className="admin-metric-icon">
+            <div className="admin-metric-icon admin-metric-icon--gold">
               <PackageIcon />
             </div>
           </div>
@@ -187,14 +178,14 @@ export default function AdminInventory() {
         <div className="admin-metric-card">
           <div className="admin-metric-header">
             <span className="admin-metric-label">Low Stock Alerts</span>
-            <div className="admin-metric-icon" style={{ background: 'rgba(255, 170, 0, 0.12)' }}>
-              <AlertTriangle size={18} color="#ffaa00" />
+            <div className={`admin-metric-icon ${hasLowStock ? 'admin-metric-icon--amber' : 'admin-metric-icon--quiet'}`}>
+              <AlertTriangle size={18} />
             </div>
           </div>
-          <div className="admin-metric-value" style={{ color: metrics.lowStockCount > 0 ? '#ffaa00' : '#fff' }}>
+          <div className={`admin-metric-value ${hasLowStock ? 'admin-metric-value--amber' : ''}`}>
             {metrics.lowStockCount}
           </div>
-          <div className="admin-metric-trend" style={{ color: '#ffaa00' }}>
+          <div className={`admin-metric-trend ${hasLowStock ? 'admin-metric-trend--amber' : ''}`}>
             At or below low-stock threshold
           </div>
         </div>
@@ -202,14 +193,14 @@ export default function AdminInventory() {
         <div className="admin-metric-card">
           <div className="admin-metric-header">
             <span className="admin-metric-label">Out of Stock</span>
-            <div className="admin-metric-icon" style={{ background: 'rgba(255, 68, 68, 0.12)' }}>
-              <XCircle size={18} color="#ff4444" />
+            <div className={`admin-metric-icon ${hasOutOfStock ? 'admin-metric-icon--red' : 'admin-metric-icon--quiet'}`}>
+              <XCircle size={18} />
             </div>
           </div>
-          <div className="admin-metric-value" style={{ color: metrics.outOfStockCount > 0 ? '#ff4444' : '#fff' }}>
+          <div className={`admin-metric-value ${hasOutOfStock ? 'admin-metric-value--red' : ''}`}>
             {metrics.outOfStockCount}
           </div>
-          <div className="admin-metric-trend" style={{ color: '#ff4444' }}>
+          <div className={`admin-metric-trend ${hasOutOfStock ? 'admin-metric-trend--red' : ''}`}>
             Requires restock
           </div>
         </div>
@@ -217,11 +208,11 @@ export default function AdminInventory() {
         <div className="admin-metric-card">
           <div className="admin-metric-header">
             <span className="admin-metric-label">Inventory Valuation</span>
-            <div className="admin-metric-icon" style={{ background: 'rgba(0, 230, 118, 0.12)' }}>
-              <DollarSign size={18} color="#00e676" />
+            <div className="admin-metric-icon admin-metric-icon--green">
+              <DollarSign size={18} />
             </div>
           </div>
-          <div className="admin-metric-value" style={{ color: '#00e676' }}>
+          <div className="admin-metric-value admin-metric-value--green">
             ₹{Number(metrics.valuation || 0).toLocaleString('en-IN')}
           </div>
           <div className="admin-metric-trend">At current unit price</div>
@@ -232,39 +223,29 @@ export default function AdminInventory() {
       <div className="admin-card">
         <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: '1rem' }}>
           <div className="admin-card-title">
-            <Boxes size={20} color="var(--admin-gold)" />
+            <Boxes size={20} color="var(--admin-red)" />
             Live Stock Roster
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative', minWidth: 240 }}>
+          <div className="admin-inventory-controls">
+            <div className="admin-inventory-search">
               <Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--admin-text-dim)' }} />
               <input
                 type="text"
                 placeholder="Search product, SKU, brand..."
                 className="admin-input"
-                style={{ paddingLeft: 32, fontSize: '0.82rem' }}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
 
-            <div style={{ display: 'flex', gap: '4px', background: 'rgba(255,255,255,0.04)', padding: '3px', borderRadius: 8 }}>
+            <div className="admin-inventory-tabs">
               {['ALL', 'HEALTHY', 'LOW', 'OUT'].map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   onClick={() => setStockFilter(tab)}
-                  style={{
-                    border: 'none',
-                    background: stockFilter === tab ? 'var(--admin-gold)' : 'transparent',
-                    color: stockFilter === tab ? '#000' : 'var(--admin-text-muted)',
-                    fontWeight: 700,
-                    fontSize: '0.72rem',
-                    padding: '6px 12px',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                  }}
+                  className={`admin-inventory-tab ${stockFilter === tab ? 'is-active' : ''}`}
                 >
                   {tab === 'ALL' ? 'All Items' : tab === 'HEALTHY' ? 'In Stock' : tab === 'LOW' ? 'Low Stock' : 'Out of Stock'}
                 </button>
@@ -320,14 +301,14 @@ export default function AdminInventory() {
                   return (
                     <tr key={p.id}>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#fff' }}>{p.name}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
+                        <div style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{p.name}</div>
+                        <div className="admin-mono" style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>
                           SKU: {p.sku || `MDC-${String(p.id).slice(0, 8)}`}
                         </div>
                       </td>
                       <td>
-                        <div style={{ fontSize: '0.82rem' }}>{p.brand || 'Moto DC'}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'capitalize' }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{p.brand || 'Moto DC'}</div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)', textTransform: 'capitalize' }}>
                           {String(p.category || 'Spare Part').replace(/-/g, ' ')}
                         </div>
                       </td>
@@ -338,18 +319,8 @@ export default function AdminInventory() {
                             type="button"
                             onClick={() => handleQuickStep(p, -1)}
                             disabled={stockNum <= 0}
-                            style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: 4,
-                              border: '1px solid var(--admin-border-subtle)',
-                              background: 'rgba(255,255,255,0.05)',
-                              color: '#fff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: stockNum <= 0 ? 'not-allowed' : 'pointer',
-                            }}
+                            className="admin-qty-step-btn"
+                            aria-label={`Decrease stock for ${p.name}`}
                           >
                             <Minus size={12} />
                           </button>
@@ -358,7 +329,7 @@ export default function AdminInventory() {
                               fontWeight: 800,
                               minWidth: 32,
                               textAlign: 'center',
-                              color: isOut ? '#ff4444' : isLow ? '#ffaa00' : '#fff',
+                              color: isOut ? 'var(--admin-red)' : isLow ? 'var(--admin-amber)' : 'var(--admin-navy)',
                             }}
                           >
                             {stockNum}
@@ -366,18 +337,8 @@ export default function AdminInventory() {
                           <button
                             type="button"
                             onClick={() => handleQuickStep(p, 1)}
-                            style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: 4,
-                              border: '1px solid var(--admin-border-subtle)',
-                              background: 'rgba(255,255,255,0.05)',
-                              color: '#fff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                            }}
+                            className="admin-qty-step-btn"
+                            aria-label={`Increase stock for ${p.name}`}
                           >
                             <Plus size={12} />
                           </button>
@@ -386,7 +347,7 @@ export default function AdminInventory() {
                       <td>
                         <span className={`badge-status ${badgeClass}`}>{statusLabel}</span>
                       </td>
-                      <td style={{ fontWeight: 700, color: 'var(--admin-gold)' }}>
+                      <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>
                         ₹{(Number(p.price || 0) * stockNum).toLocaleString('en-IN')}
                       </td>
                       <td style={{ textAlign: 'right' }}>
@@ -448,18 +409,18 @@ export default function AdminInventory() {
                         {new Date(tx.createdAt).toLocaleString('en-IN')}
                       </td>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{tx.product?.name || tx.productId}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>
+                        <div style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>{tx.product?.name || tx.productId}</div>
+                        <div className="admin-mono" style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>
                           {tx.product?.sku || tx.product?.brand || ''}
                         </div>
                       </td>
                       <td style={{ fontWeight: 600 }}>
-                        {tx.previousStock} → <span style={{ color: '#fff' }}>{tx.newStock}</span>
+                        {tx.previousStock} → <span style={{ color: 'var(--admin-navy)', fontWeight: 800 }}>{tx.newStock}</span>
                       </td>
                       <td
                         style={{
                           fontWeight: 800,
-                          color: deltaNum >= 0 ? '#00e676' : '#ff4444',
+                          color: deltaNum >= 0 ? 'var(--admin-green)' : 'var(--admin-red)',
                         }}
                       >
                         {deltaLabel}
@@ -479,46 +440,17 @@ export default function AdminInventory() {
 
       {/* Stock Adjustment Modal */}
       {adjustModalOpen && selectedProduct && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              background: '#0d111a',
-              border: '1px solid var(--admin-border-subtle)',
-              borderRadius: 12,
-              width: '100%',
-              maxWidth: 500,
-              padding: 24,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 16,
-                borderBottom: '1px solid var(--admin-border-subtle)',
-                paddingBottom: 12,
-              }}
-            >
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal-dialog" style={{ maxWidth: 500, padding: 24 }}>
+            <div className="admin-modal-header">
+              <h3 className="admin-modal-title">
                 Stock Adjustment
               </h3>
               <button
                 type="button"
                 onClick={() => setAdjustModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
+                className="admin-modal-close"
+                aria-label="Close adjustment modal"
               >
                 <X size={18} />
               </button>
@@ -526,13 +458,13 @@ export default function AdminInventory() {
 
             <form onSubmit={handleConfirmAdjustment}>
               <div style={{ marginBottom: 16 }}>
-                <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
                   Product
                 </div>
-                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff' }}>
+                <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--admin-navy)' }}>
                   {selectedProduct.name}
                 </div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
+                <div className="admin-mono" style={{ fontSize: '0.76rem', color: 'var(--admin-text-muted)' }}>
                   SKU: {selectedProduct.sku || `MDC-${String(selectedProduct.id).slice(0, 8)}`} · Current Units: {selectedProduct.stock}
                 </div>
               </div>
@@ -624,10 +556,11 @@ export default function AdminInventory() {
           </div>
         </div>
       )}
+      </div>
     </AdminLayout>
   )
 }
 
 function PackageIcon() {
-  return <Boxes size={18} color="var(--admin-gold)" />
+  return <Boxes size={18} />
 }

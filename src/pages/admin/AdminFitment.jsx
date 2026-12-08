@@ -152,38 +152,23 @@ export default function AdminFitment() {
   return (
     <AdminLayout title="Motorcycle Fitment & Compatibility Engine">
       {toastMessage && (
-        <div
-          style={{
-            position: 'fixed',
-            bottom: 24,
-            right: 24,
-            background: 'var(--admin-gold)',
-            color: '#000',
-            fontWeight: 700,
-            padding: '12px 20px',
-            borderRadius: 8,
-            zIndex: 9999,
-            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-          }}
-        >
+        <div className="admin-toast" style={{ top: 'auto', bottom: 24 }}>
           {toastMessage}
         </div>
       )}
 
       {error && (
-        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <div className="admin-alert-error">
           {error}
         </div>
       )}
 
       {/* Breadcrumb Bar */}
       <div
+        className="admin-card"
         style={{
-          background: 'rgba(255,255,255,0.03)',
-          border: '1px solid var(--admin-border-subtle)',
-          borderRadius: 10,
-          padding: '12px 20px',
-          marginBottom: '1.5rem',
+          padding: '0.85rem 1.25rem',
+          marginBottom: '1.25rem',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -193,17 +178,17 @@ export default function AdminFitment() {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--admin-gold)', fontWeight: 700 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--admin-red)', fontWeight: 700 }}>
             <Bike size={18} /> Fitment Path:
           </div>
-          <span style={{ color: '#fff', fontWeight: 700 }}>
+          <span style={{ color: 'var(--admin-navy)', fontWeight: 700 }}>
             {currentBrandObj?.name || 'Loading…'}
           </span>
-          <ChevronRight size={14} color="var(--admin-text-dim)" />
-          <span style={{ color: '#fff', fontWeight: 700 }}>
+          <ChevronRight size={14} color="var(--admin-text-muted)" />
+          <span style={{ color: 'var(--admin-navy)', fontWeight: 700 }}>
             {currentModelObj?.name || 'Select Model'}
           </span>
-          <ChevronRight size={14} color="var(--admin-text-dim)" />
+          <ChevronRight size={14} color="var(--admin-text-muted)" />
           <span style={{ color: 'var(--admin-text-muted)' }}>
             {fitments.length} Database Fitment Mappings
           </span>
@@ -220,17 +205,17 @@ export default function AdminFitment() {
       </div>
 
       {/* 3-Column Split Interface */}
-      <div style={{ display: 'grid', gridTemplateColumns: '240px 240px 1fr', gap: '1.25rem' }}>
+      <div className="admin-fitment-grid">
         {/* Column 1: Motorcycle Brand */}
         <div className="admin-card" style={{ padding: 16 }}>
           <div className="admin-card-header" style={{ marginBottom: 12, paddingBottom: 8 }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--admin-text-dim)' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--admin-text-muted)' }}>
               1. Brand ({brands.length})
             </span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: '65vh', overflowY: 'auto' }}>
             {loadingBrands ? (
-              <div style={{ color: 'var(--admin-text-dim)', fontSize: '0.8rem', padding: 8 }}>Loading brands…</div>
+              <div style={{ color: 'var(--admin-text-muted)', fontSize: '0.8rem', padding: 8 }}>Loading brands…</div>
             ) : (
               brands.map((b) => {
                 const id = b.dbId || b.id
@@ -247,9 +232,9 @@ export default function AdminFitment() {
                     style={{
                       textAlign: 'left',
                       border: 'none',
-                      background: active ? 'rgba(197, 160, 89, 0.15)' : 'transparent',
-                      borderLeft: active ? '3px solid var(--admin-gold)' : '3px solid transparent',
-                      color: active ? 'var(--admin-gold)' : '#cbd5e1',
+                      background: active ? 'var(--admin-red-soft)' : 'transparent',
+                      borderLeft: active ? '3px solid var(--admin-red)' : '3px solid transparent',
+                      color: active ? 'var(--admin-red)' : 'var(--admin-text-body)',
                       padding: '10px 12px',
                       borderRadius: 6,
                       fontWeight: active ? 700 : 500,
@@ -272,7 +257,7 @@ export default function AdminFitment() {
         {/* Column 2: Motorcycle Model */}
         <div className="admin-card" style={{ padding: 16 }}>
           <div className="admin-card-header" style={{ marginBottom: 12, paddingBottom: 8 }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--admin-text-dim)' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--admin-text-muted)' }}>
               2. Model ({currentModels.length})
             </span>
           </div>
@@ -288,9 +273,9 @@ export default function AdminFitment() {
                   style={{
                     textAlign: 'left',
                     border: 'none',
-                    background: active ? 'rgba(0, 230, 118, 0.12)' : 'transparent',
-                    borderLeft: active ? '3px solid #00e676' : '3px solid transparent',
-                    color: active ? '#00e676' : '#cbd5e1',
+                    background: active ? 'rgba(20, 45, 78, 0.08)' : 'transparent',
+                    borderLeft: active ? '3px solid var(--admin-navy)' : '3px solid transparent',
+                    color: active ? 'var(--admin-navy)' : 'var(--admin-text-body)',
                     padding: '10px 12px',
                     borderRadius: 6,
                     fontWeight: active ? 700 : 500,
@@ -314,7 +299,7 @@ export default function AdminFitment() {
           <div className="admin-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
               <div className="admin-card-title">
-                <Wrench size={18} color="var(--admin-gold)" />
+                <Wrench size={18} color="var(--admin-red)" />
                 Compatible Spare Parts ({filteredFitments.length})
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)', marginTop: 2 }}>
@@ -388,13 +373,13 @@ export default function AdminFitment() {
                   filteredFitments.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#fff' }}>{item.productName || item.productId}</div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>ID: {item.productId}</div>
+                        <div style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{item.productName || item.productId}</div>
+                        <div className="admin-mono" style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>ID: {item.productId}</div>
                       </td>
                       <td style={{ fontSize: '0.8rem', color: 'var(--admin-text-muted)' }}>
                         {item.productBrand || 'Moto DC'}
                       </td>
-                      <td style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--admin-gold)' }}>
+                      <td style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--admin-navy)' }}>
                         {item.yearFrom || item.yearTo ? `${item.yearFrom || 'All'} – ${item.yearTo || 'Present'}` : 'All Years'}
                       </td>
                       <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
@@ -425,57 +410,28 @@ export default function AdminFitment() {
 
       {/* Add Compatible Part Modal */}
       {addModalOpen && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(0,0,0,0.85)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '1rem',
-          }}
-        >
-          <div
-            style={{
-              background: '#0d111a',
-              border: '1px solid var(--admin-border-subtle)',
-              borderRadius: 12,
-              width: '100%',
-              maxWidth: 520,
-              padding: 24,
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: 16,
-                borderBottom: '1px solid var(--admin-border-subtle)',
-                paddingBottom: 12,
-              }}
-            >
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#fff' }}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal-dialog" style={{ maxWidth: 520, padding: 24 }}>
+            <div className="admin-modal-header">
+              <h3 className="admin-modal-title">
                 Map Compatible Spare Part
               </h3>
               <button
                 type="button"
                 onClick={() => setAddModalOpen(false)}
-                style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}
+                className="admin-modal-close"
+                aria-label="Close fitment modal"
               >
                 <X size={18} />
               </button>
             </div>
 
             <form onSubmit={handleAddFitment}>
-              <div style={{ marginBottom: 14, background: 'rgba(255,255,255,0.03)', padding: 10, borderRadius: 6 }}>
-                <span style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)', textTransform: 'uppercase', fontWeight: 700 }}>
+              <div className="admin-subpanel" style={{ marginBottom: 14, padding: 10 }}>
+                <span style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
                   TARGET MOTORCYCLE:
                 </span>
-                <div style={{ fontWeight: 800, color: '#00e676', fontSize: '0.9rem' }}>
+                <div style={{ fontWeight: 800, color: 'var(--admin-navy)', fontSize: '0.92rem' }}>
                   {currentBrandObj?.name} · {currentModelObj?.name}
                 </div>
               </div>

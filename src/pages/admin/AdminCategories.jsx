@@ -129,30 +129,14 @@ export default function AdminCategories() {
   return (
     <AdminLayout title="Category Management">
       {toastMessage && (
-        <div style={{
-          position: 'fixed',
-          top: 20,
-          right: 20,
-          zIndex: 1000,
-          background: '#0f172a',
-          border: '1px solid var(--admin-gold)',
-          color: '#fff',
-          padding: '12px 20px',
-          borderRadius: 8,
-          boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          fontWeight: 600,
-          fontSize: '0.85rem',
-        }}>
-          <CheckCircle size={16} color="var(--admin-gold)" />
+        <div className="admin-toast">
+          <CheckCircle size={16} color="#4ade80" />
           {toastMessage}
         </div>
       )}
 
       {error && (
-        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <div className="admin-alert-error">
           {error}
         </div>
       )}
@@ -160,7 +144,7 @@ export default function AdminCategories() {
       <div className="admin-card" style={{ padding: '1.25rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
           <div>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--admin-navy)', margin: 0 }}>
               Motorcycle Spare Parts Categories ({categories.length})
             </h2>
             <p style={{ fontSize: '0.78rem', color: 'var(--admin-text-dim)', margin: '4px 0 0 0' }}>
@@ -207,20 +191,20 @@ export default function AdminCategories() {
               ) : (
                 categories.map((cat) => (
                   <tr key={cat.id}>
-                    <td style={{ fontWeight: 700, color: 'var(--admin-gold)' }}>{cat.sortOrder ?? 0}</td>
+                    <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{cat.sortOrder ?? 0}</td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         {cat.image && (
                           <img
                             src={cat.image}
                             alt={cat.name}
-                            style={{ width: 34, height: 34, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 2 }}
+                            style={{ width: 34, height: 34, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 2, border: '1px solid var(--admin-border-subtle)' }}
                           />
                         )}
-                        <span style={{ fontWeight: 700, color: '#fff' }}>{cat.name}</span>
+                        <span style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{cat.name}</span>
                       </div>
                     </td>
-                    <td style={{ color: 'var(--admin-text-dim)', fontSize: '0.78rem' }}>{cat.slug}</td>
+                    <td className="admin-mono" style={{ color: 'var(--admin-text-muted)', fontSize: '0.78rem' }}>{cat.slug}</td>
                     <td style={{ color: 'var(--admin-text-muted)', fontSize: '0.78rem', maxWidth: 260 }}>
                       {cat.description || '—'}
                     </td>
@@ -257,36 +241,19 @@ export default function AdminCategories() {
 
       {/* Category Modal */}
       {modalOpen && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(0,0,0,0.8)',
-          backdropFilter: 'blur(8px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '1rem',
-        }}>
-          <div style={{
-            background: '#0d111a',
-            border: '1px solid var(--admin-border-subtle)',
-            borderRadius: 12,
-            width: '100%',
-            maxWidth: 520,
-            padding: '1.75rem',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', borderBottom: '1px solid var(--admin-border-subtle)', paddingBottom: '0.75rem' }}>
-              <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#fff', margin: 0 }}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal-dialog" style={{ maxWidth: 520, padding: '1.75rem' }}>
+            <div className="admin-modal-header">
+              <h2 className="admin-modal-title">
                 {editingCategory ? 'Edit Category' : 'Create Spare-Parts Category'}
               </h2>
-              <button type="button" onClick={() => setModalOpen(false)} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}>
+              <button type="button" onClick={() => setModalOpen(false)} className="admin-modal-close" aria-label="Close category modal">
                 <X size={18} />
               </button>
             </div>
 
             {formError && (
-              <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.65rem', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6, marginBottom: '1rem', fontSize: '0.8rem' }}>
+              <div className="admin-alert-error" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <AlertCircle size={15} color="var(--admin-red)" />
                 {formError}
               </div>

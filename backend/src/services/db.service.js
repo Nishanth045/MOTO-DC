@@ -19,6 +19,7 @@ import {
     storeSettings as memSettings,
 } from '../data/store.js'
 import { partCategories } from '../../../src/data/bikeData.js'
+import { HERO_SLIDES, HERO_SLIDE_IDS, mergeHeroSlides } from '../../../src/data/heroSlides.js'
 
 async function prismaOrNull() {
     try {
@@ -1910,6 +1911,71 @@ export async function dbSaveStoreSettings(key = 'general', value = {}) {
     const merged = { ...(memSettings.get(key) || {}), ...value }
     memSettings.set(key, merged)
     return merged
+}
+
+export async function dbGetHeroBanners() {
+    const saved = await dbGetStoreSettings('hero_banners')
+    return mergeHeroSlides(saved)
+}
+
+export async function dbSetHeroBannerSlideImage(slideId, imageUrl = null) {
+    if (!HERO_SLIDE_IDS.includes(slideId)) {
+        const err = new Error('Hero banner slide not found')
+        err.statusCode = 404
+        err.code = 'SLIDE_NOT_FOUND'
+        throw err
+    }
+
+    const defaultSlide = HERO_SLIDES.find((s) => s.id === slideId)
+    const normalizedImage = imageUrl ? String(imageUrl).trim() : null
+    const isReset = !normalizedImage || normalizedImage === defaultSlide.image
+
+    const applyUpdate = (existingValue) => {
+        const existingSlides = existingValue?.slides && typeof existingValue.slides === 'object' ? { ...existingValue.slides } : {}
+        const previousImage = existingSlides[slideId]?.image || null
+        if (isReset) {
+            delete existingSlides[slideId]
+        } else {
+            existingSlides[slideId] = {
+                image: normalizedImage,
+                updatedAt: Date.now(),
+            }
+        }
+        return {
+            nextValue: { slides: existingSlides },
+            previousImage,
+        }
+    }
+
+    const prisma = await prismaOrNull()
+    if (prisma) {
+        const result = await prisma.$transaction(async (tx) => {
+            const existingRow = await tx.storeSetting.findUnique({ where: { key: 'hero_banners' } })
+            const { nextValue, previousImage } = applyUpdate(existingRow?.value || memSettings.get('hero_banners') || {})
+            const savedRow = await tx.storeSetting.upsert({
+                where: { key: 'hero_banners' },
+                create: { key: 'hero_banners', value: nextValue },
+                update: { value: nextValue },
+            })
+            memSettings.set('hero_banners', savedRow.value)
+            return { savedValue: savedRow.value, previousImage }
+        })
+        const slides = mergeHeroSlides(result.savedValue)
+        return {
+            slides,
+            updatedSlide: slides.find((s) => s.id === slideId),
+            previousImage: result.previousImage,
+        }
+    }
+
+    const { nextValue, previousImage } = applyUpdate(memSettings.get('hero_banners') || {})
+    memSettings.set('hero_banners', nextValue)
+    const slides = mergeHeroSlides(nextValue)
+    return {
+        slides,
+        updatedSlide: slides.find((s) => s.id === slideId),
+        previousImage,
+    }
 }
 
 export { memPaymentMethods }

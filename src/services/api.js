@@ -91,6 +91,21 @@ export const bikesApi = {
   deleteFitment: (id) => apiClient.delete(`/admin/fitment/${encodeURIComponent(id)}`),
 }
 
+async function uploadBase64Image(file, scope = 'product') {
+  const dataBase64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Failed to read selected image file'))
+    reader.readAsDataURL(file)
+  })
+  return apiClient.post('/admin/upload', {
+    filename: file.name,
+    contentType: file.type,
+    scope,
+    dataBase64,
+  })
+}
+
 export const productsApi = {
   getAll: (params) => apiClient.get('/products', { params }),
   getAdminAll: (params) => apiClient.get('/admin/products', { params }),
@@ -103,19 +118,17 @@ export const productsApi = {
   delete: (id) => apiClient.delete(`/admin/products/${encodeURIComponent(id)}`),
   updateStatus: (id, status) => apiClient.patch(`/admin/products/${encodeURIComponent(id)}/status`, { status }),
   updateStock: (id, stock) => apiClient.patch(`/admin/products/${encodeURIComponent(id)}/stock`, { stock }),
-  uploadImage: async (file) => {
-    const dataBase64 = await new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result || ''))
-      reader.onerror = () => reject(new Error('Failed to read selected image file'))
-      reader.readAsDataURL(file)
-    })
-    return apiClient.post('/admin/upload', {
-      filename: file.name,
-      contentType: file.type,
-      dataBase64,
-    })
-  },
+  uploadImage: (file) => uploadBase64Image(file, 'product'),
+}
+
+export const heroBannersApi = {
+  getPublic: () => apiClient.get('/hero-banners', { params: { _t: Date.now() } }),
+  getAdmin: () => apiClient.get('/admin/hero-banners', { params: { _t: Date.now() } }),
+  uploadImage: (file) => uploadBase64Image(file, 'hero-banner'),
+  updateSlideImage: (slideId, image) =>
+    apiClient.put(`/admin/hero-banners/${encodeURIComponent(slideId)}`, { image }),
+  resetSlideImage: (slideId) =>
+    apiClient.delete(`/admin/hero-banners/${encodeURIComponent(slideId)}`),
 }
 
 export const categoriesApi = {

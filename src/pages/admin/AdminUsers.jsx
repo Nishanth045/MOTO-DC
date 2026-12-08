@@ -99,30 +99,14 @@ export default function AdminUsers() {
   return (
     <AdminLayout title="Customer & Access Management">
       {toastMessage && (
-        <div style={{
-          position: 'fixed',
-          top: 20,
-          right: 20,
-          zIndex: 1000,
-          background: '#0f172a',
-          border: '1px solid var(--admin-gold)',
-          color: '#fff',
-          padding: '12px 20px',
-          borderRadius: 8,
-          boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          fontWeight: 600,
-          fontSize: '0.85rem',
-        }}>
-          <CheckCircle size={16} color="var(--admin-gold)" />
+        <div className="admin-toast">
+          <CheckCircle size={16} color="#4ade80" />
           {toastMessage}
         </div>
       )}
 
       {error && (
-        <div style={{ background: 'var(--admin-red-glow)', border: '1px solid var(--admin-red)', color: '#fff', padding: '0.85rem 1rem', borderRadius: 8, marginBottom: '1rem', fontSize: '0.85rem' }}>
+        <div className="admin-alert-error">
           {error}
         </div>
       )}
@@ -198,9 +182,9 @@ export default function AdminUsers() {
                   return (
                     <tr key={u.id}>
                       <td>
-                        <div style={{ fontWeight: 700, color: '#fff' }}>{u.name || 'Rider'}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>{u.email}</div>
-                        {u.phone && <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>{u.phone}</div>}
+                        <div style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{u.name || 'Rider'}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>{u.email}</div>
+                        {u.phone && <div className="admin-mono" style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>{u.phone}</div>}
                       </td>
                       <td>
                         <span className={`badge-status ${u.role === 'CUSTOMER' ? 'inactive' : 'active'}`}>
@@ -255,7 +239,7 @@ export default function AdminUsers() {
                             <button
                               type="button"
                               className="admin-btn admin-btn-secondary"
-                              style={{ padding: '5px 8px', color: '#00e676' }}
+                              style={{ padding: '5px 8px', color: 'var(--admin-green)' }}
                               title="Activate Account"
                               onClick={() => handleStatusChange(u, 'ACTIVE')}
                             >
@@ -275,9 +259,9 @@ export default function AdminUsers() {
 
       {/* Role Modal */}
       {activeModal === 'role' && selectedUser && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 420 }}>
-            <h3 style={{ margin: '0 0 16px 0', fontSize: '1.1rem', fontWeight: 800 }}>
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal-dialog" style={{ padding: 24, maxWidth: 420 }}>
+            <h3 className="admin-modal-title" style={{ margin: '0 0 16px 0' }}>
               Change Role: {selectedUser.name || selectedUser.email}
             </h3>
             <div style={{ marginBottom: 20 }}>
@@ -291,7 +275,7 @@ export default function AdminUsers() {
                 onChange={(e) => setSelectedRole(e.target.value)}
               >
                 <option value="CUSTOMER">CUSTOMER (Standard Storefront)</option>
-                <option value="MANAGER">MANAGER (Catalog & Inventory)</option>
+                <option value="MANAGER">MANAGER (Catalog &amp; Inventory)</option>
                 <option value="ADMIN">ADMIN (Full Operations)</option>
                 <option value="SUPER_ADMIN">SUPER_ADMIN (System Authority)</option>
               </select>
@@ -306,13 +290,13 @@ export default function AdminUsers() {
 
       {/* Detail Modal */}
       {activeModal === 'detail' && selectedUser && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.8)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 }}>
-          <div style={{ background: '#0d111a', border: '1px solid var(--admin-border-subtle)', borderRadius: 12, padding: 24, width: '100%', maxWidth: 700, maxHeight: '85vh', overflowY: 'auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>
+        <div className="admin-modal-backdrop" style={{ padding: 20 }}>
+          <div className="admin-modal-dialog" style={{ padding: 24, maxWidth: 700, maxHeight: '85vh', overflowY: 'auto' }}>
+            <div className="admin-modal-header">
+              <h3 className="admin-modal-title">
                 {selectedUser.name || 'Customer'} ({selectedUser.email})
               </h3>
-              <button type="button" onClick={() => setActiveModal(null)} style={{ background: 'transparent', border: 'none', color: '#fff', cursor: 'pointer' }}>
+              <button type="button" onClick={() => setActiveModal(null)} className="admin-modal-close" aria-label="Close customer details">
                 <X size={18} />
               </button>
             </div>
@@ -320,50 +304,52 @@ export default function AdminUsers() {
             {modalLoading ? (
               <p>Loading profile details…</p>
             ) : !userDetail ? (
-              <p style={{ color: 'var(--admin-text-dim)' }}>Could not load extended details.</p>
+              <p style={{ color: 'var(--admin-text-muted)' }}>Could not load extended details.</p>
             ) : (
               <>
-                <h4 style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--admin-gold)', marginBottom: 8 }}>
+                <h4 style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--admin-navy)', marginBottom: 8 }}>
                   Saved Addresses ({userDetail.addresses?.length || 0})
                 </h4>
                 {userDetail.addresses?.length ? (
                   <div style={{ display: 'grid', gap: 8, marginBottom: 18 }}>
                     {userDetail.addresses.map((a) => (
-                      <div key={a.id} style={{ background: 'rgba(255,255,255,0.03)', padding: 10, borderRadius: 6, fontSize: '0.8rem' }}>
-                        <strong>{a.label || 'Address'}</strong> — {a.line1}, {a.city}, {a.state} {a.postalCode}
+                      <div key={a.id} className="admin-subpanel" style={{ padding: 10, fontSize: '0.8rem' }}>
+                        <strong style={{ color: 'var(--admin-navy)' }}>{a.label || 'Address'}</strong> — {a.line1}, {a.city}, {a.state} {a.postalCode}
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p style={{ color: 'var(--admin-text-dim)', fontSize: '0.8rem', marginBottom: 16 }}>No saved addresses.</p>
+                  <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.8rem', marginBottom: 16 }}>No saved addresses.</p>
                 )}
 
-                <h4 style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--admin-gold)', marginBottom: 8 }}>
+                <h4 style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--admin-navy)', marginBottom: 8 }}>
                   Recent Orders ({userDetail.orders?.length || 0})
                 </h4>
                 {userDetail.orders?.length ? (
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>Order #</th>
-                        <th>Date</th>
-                        <th>Status</th>
-                        <th style={{ textAlign: 'right' }}>Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {userDetail.orders.map((o) => (
-                        <tr key={o.id}>
-                          <td style={{ fontWeight: 700 }}>{o.number}</td>
-                          <td>{new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
-                          <td><span className={`badge-status ${String(o.status).toLowerCase()}`}>{o.status}</span></td>
-                          <td style={{ textAlign: 'right', color: 'var(--admin-gold)', fontWeight: 700 }}>₹{Number(o.total || 0).toLocaleString('en-IN')}</td>
+                  <div className="admin-table-container">
+                    <table className="admin-table">
+                      <thead>
+                        <tr>
+                          <th>Order #</th>
+                          <th>Date</th>
+                          <th>Status</th>
+                          <th style={{ textAlign: 'right' }}>Total</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {userDetail.orders.map((o) => (
+                          <tr key={o.id}>
+                            <td className="admin-mono" style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{o.number}</td>
+                            <td>{new Date(o.createdAt).toLocaleDateString('en-IN')}</td>
+                            <td><span className={`badge-status ${String(o.status).toLowerCase()}`}>{o.status}</span></td>
+                            <td style={{ textAlign: 'right', color: 'var(--admin-navy)', fontWeight: 700 }}>₹{Number(o.total || 0).toLocaleString('en-IN')}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 ) : (
-                  <p style={{ color: 'var(--admin-text-dim)', fontSize: '0.8rem' }}>No orders placed yet.</p>
+                  <p style={{ color: 'var(--admin-text-muted)', fontSize: '0.8rem' }}>No orders placed yet.</p>
                 )}
               </>
             )}

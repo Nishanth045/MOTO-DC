@@ -126,13 +126,8 @@ export default function AdminProducts({ openNewModal = false }) {
   return (
     <AdminLayout title="Product & Inventory Management">
       {toastMessage && (
-        <div style={{
-          position: 'fixed', top: '20px', right: '20px', zIndex: 1000,
-          background: 'linear-gradient(135deg, #1e293b, #0f172a)', border: '1px solid var(--admin-gold)',
-          color: '#fff', padding: '12px 20px', borderRadius: '8px', boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
-          display: 'flex', alignItems: 'center', gap: '10px', fontWeight: 600, fontSize: '0.85rem',
-        }}>
-          <CheckCircle size={16} color="var(--admin-gold)" />
+        <div className="admin-toast">
+          <CheckCircle size={16} color="#4ade80" />
           {toastMessage}
         </div>
       )}
@@ -202,7 +197,7 @@ export default function AdminProducts({ openNewModal = false }) {
       <div className="admin-card">
         <div className="admin-card-header">
           <div className="admin-card-title">
-            <Package size={18} color="var(--admin-gold)" />
+            <Package size={18} color="var(--admin-red)" />
             Product Catalog ({total} Items)
           </div>
           <button
@@ -246,8 +241,8 @@ export default function AdminProducts({ openNewModal = false }) {
                       />
                     </td>
                     <td>
-                      <div style={{ fontWeight: 700, color: '#fff' }}>{prod.name}</div>
-                      <code style={{ fontSize: '0.72rem', color: 'var(--admin-text-dim)' }}>{prod.sku || prod.slug}</code>
+                      <div style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>{prod.name}</div>
+                      <code className="admin-mono" style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>{prod.sku || prod.slug}</code>
                     </td>
                     <td>{prod.categoryName || prod.category || 'General'}</td>
                     <td>{prod.brand}</td>
@@ -258,7 +253,7 @@ export default function AdminProducts({ openNewModal = false }) {
                           : `${prod.compatibleBikes?.length || 0} bike(s)`}
                       </span>
                     </td>
-                    <td style={{ fontWeight: 700, color: 'var(--admin-gold)' }}>
+                    <td style={{ fontWeight: 700, color: 'var(--admin-navy)' }}>
                       ₹{Number(prod.price || 0).toLocaleString('en-IN')}
                     </td>
                     <td>
@@ -281,7 +276,7 @@ export default function AdminProducts({ openNewModal = false }) {
                           onClick={() => { setStockUpdatingId(prod.id); setNewStockVal(prod.stock) }}
                           style={{
                             background: 'transparent', border: 'none',
-                            color: prod.stock === 0 ? 'var(--admin-red)' : prod.stock <= 5 ? '#eab308' : '#fff',
+                            color: prod.stock === 0 ? 'var(--admin-red)' : prod.stock <= 5 ? 'var(--admin-amber)' : 'var(--admin-navy)',
                             fontWeight: 700, cursor: 'pointer', textDecoration: 'underline dotted',
                           }}
                           title="Click to edit stock"

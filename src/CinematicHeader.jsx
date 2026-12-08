@@ -436,7 +436,11 @@ export default function CinematicHeader({
             onClick={() => goToRoute('/')}
             aria-label="MOTO DC Home"
           >
-            <div className="mdc-brand-emblem">MDC</div>
+            <img
+              src="/motodc-symbol.png"
+              alt="MOTO DC Emblem"
+              className="mdc-brand-emblem"
+            />
             <div className="mdc-brand-text-wrap">
               <div className="mdc-brand-wordmark">
                 MOTO <span>DC</span>

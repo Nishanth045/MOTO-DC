@@ -10,6 +10,7 @@ import { recordAuditLog, getAuditLogs } from '../services/auditService.js'
 import { revokeAllRefreshTokens } from '../services/auth.service.js'
 import { getBikeBrands } from '../services/fitmentService.js'
 import { refundRazorpayPayment } from '../services/paymentService.js'
+import { HERO_SLIDE_IDS } from '../../../src/data/heroSlides.js'
 import {
     dbAdjustInventory,
     dbCreateCategory,
@@ -26,12 +27,14 @@ import {
     dbGetCustomerById,
     dbGetCustomers,
     dbGetFitments,
+    dbGetHeroBanners,
     dbGetInventoryTransactions,
     dbGetOrders,
     dbGetPayments,
     dbGetProducts,
     dbGetStoreSettings,
     dbSaveStoreSettings,
+    dbSetHeroBannerSlideImage,
     dbUpdateCategory,
     dbUpdateOrderStatus,
     dbUpdateProduct,
@@ -78,9 +81,11 @@ const productSchema = z.object({
 }).passthrough()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const PRODUCT_UPLOADS_DIR = path.resolve(__dirname, '../../../uploads/products')
+const UPLOADS_ROOT = path.resolve(__dirname, '../../../uploads')
+const PRODUCT_UPLOADS_DIR = path.join(UPLOADS_ROOT, 'products')
+const BANNER_UPLOADS_DIR = path.join(UPLOADS_ROOT, 'banners')
 
-function detectImageExtension(buffer, declaredMime) {
+function detectImageExtension(buffer) {
     if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
         return 'png'
     }
@@ -94,10 +99,27 @@ function detectImageExtension(buffer, declaredMime) {
     ) {
         return 'webp'
     }
-    if (declaredMime === 'image/png' || declaredMime === 'image/jpeg' || declaredMime === 'image/webp') {
-        return null
-    }
     return null
+}
+
+function resolveSafeUploadDiskPath(uploadUrl) {
+    if (!uploadUrl || !String(uploadUrl).startsWith('/uploads/')) return null
+    const rel = String(uploadUrl).replace(/^\/uploads\//, '').split(/[?#]/)[0]
+    if (!rel || rel.includes('..')) return null
+    const resolved = path.resolve(UPLOADS_ROOT, rel)
+    if (!resolved.startsWith(`${UPLOADS_ROOT}${path.sep}`)) return null
+    return resolved
+}
+
+function cleanupOrphanedBannerFile(previousImage, nextSlides = []) {
+    if (!previousImage || !String(previousImage).startsWith('/uploads/banners/')) return
+    const cleanPrev = String(previousImage).split(/[?#]/)[0]
+    const stillUsed = nextSlides.some((s) => String(s.rawImage || '').split(/[?#]/)[0] === cleanPrev)
+    if (stillUsed) return
+    const diskPath = resolveSafeUploadDiskPath(cleanPrev)
+    if (diskPath && fs.existsSync(diskPath)) {
+        try { fs.unlinkSync(diskPath) } catch {}
+    }
 }
 
 // ─── IMAGE UPLOAD ─────────────────────────────────────────────────────────────
@@ -107,6 +129,7 @@ router.post('/upload', express.json({ limit: '6mb' }), async (request, response,
         const parsed = z.object({
             filename: z.string().trim().min(1).max(160).optional(),
             contentType: z.string().trim().optional(),
+            scope: z.enum(['product', 'hero-banner']).optional(),
             dataBase64: z.string().min(8),
         }).safeParse(request.body)
 
@@ -138,18 +161,21 @@ router.post('/upload', express.json({ limit: '6mb' }), async (request, response,
             })
         }
 
-        fs.mkdirSync(PRODUCT_UPLOADS_DIR, { recursive: true })
-        const fileName = `prod-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`
-        fs.writeFileSync(path.join(PRODUCT_UPLOADS_DIR, fileName), buf)
-        const url = `/uploads/products/${fileName}`
+        const isBanner = parsed.data.scope === 'hero-banner'
+        const targetDir = isBanner ? BANNER_UPLOADS_DIR : PRODUCT_UPLOADS_DIR
+        const prefix = isBanner ? 'banner' : 'prod'
+        fs.mkdirSync(targetDir, { recursive: true })
+        const fileName = `${prefix}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`
+        fs.writeFileSync(path.join(targetDir, fileName), buf)
+        const url = `/uploads/${isBanner ? 'banners' : 'products'}/${fileName}`
 
         await recordAuditLog({
             actorId: request.auth.userId,
             actorEmail: request.userEmail,
-            action: 'PRODUCT_IMAGE_UPLOADED',
+            action: isBanner ? 'HERO_BANNER_IMAGE_UPLOADED' : 'PRODUCT_IMAGE_UPLOADED',
             resource: 'Upload',
             resourceId: fileName,
-            details: { url, bytes: buf.length },
+            details: { url, bytes: buf.length, scope: parsed.data.scope || 'product' },
         })
 
         response.status(201).json({ success: true, data: { url, filename: fileName, bytes: buf.length } })
@@ -968,6 +994,121 @@ router.put('/settings', async (request, response, next) => {
             details: saved,
         })
         response.json({ success: true, message: 'Settings saved successfully', data: saved })
+    } catch (error) { next(error) }
+})
+
+// ─── HOMEPAGE HERO BANNERS (IMAGE-ONLY OVERRIDES) ──────────────────────────────
+
+router.get('/hero-banners', async (_request, response, next) => {
+    try {
+        const slides = await dbGetHeroBanners()
+        response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+        response.setHeader('Pragma', 'no-cache')
+        response.setHeader('Expires', '0')
+        response.json({ success: true, data: { slides } })
+    } catch (error) { next(error) }
+})
+
+router.put('/hero-banners/:slideId', async (request, response, next) => {
+    try {
+        const slideId = String(request.params.slideId || '').trim()
+        if (!HERO_SLIDE_IDS.includes(slideId)) {
+            return response.status(404).json({
+                success: false,
+                error: { code: 'SLIDE_NOT_FOUND', message: 'Homepage banner slide not found' },
+            })
+        }
+
+        const parsed = z.object({
+            image: z.string().trim().min(1).max(500).optional(),
+            resetToDefault: z.boolean().optional(),
+        }).safeParse(request.body || {})
+
+        if (!parsed.success || (!parsed.data.resetToDefault && !parsed.data.image)) {
+            return response.status(400).json({
+                success: false,
+                error: { code: 'INVALID_BANNER_IMAGE', message: 'Provide a valid replacement image or resetToDefault' },
+            })
+        }
+
+        let targetImage = null
+        if (!parsed.data.resetToDefault) {
+            const candidate = parsed.data.image.split('?')[0]
+            const isLocalBanner = /^\/uploads\/(banners|products)\/[a-zA-Z0-9._-]+$/.test(candidate)
+            const isBundledAsset = /^\/luxury_(touring|armor|superbike)\.jpg$/.test(candidate)
+            let isSafeHttps = false
+            if (!isLocalBanner && !isBundledAsset) {
+                try {
+                    const u = new URL(parsed.data.image)
+                    isSafeHttps = u.protocol === 'https:'
+                } catch {}
+            }
+            if (!isLocalBanner && !isBundledAsset && !isSafeHttps) {
+                return response.status(400).json({
+                    success: false,
+                    error: { code: 'INVALID_BANNER_IMAGE', message: 'Banner image must be a verified upload or HTTPS URL' },
+                })
+            }
+            if (isLocalBanner) {
+                const diskPath = resolveSafeUploadDiskPath(candidate)
+                if (!diskPath || !fs.existsSync(diskPath)) {
+                    return response.status(400).json({
+                        success: false,
+                        error: { code: 'UPLOAD_FILE_MISSING', message: 'Uploaded banner image file could not be found' },
+                    })
+                }
+            }
+            targetImage = isLocalBanner || isBundledAsset ? candidate : parsed.data.image
+        }
+
+        const { slides, updatedSlide, previousImage } = await dbSetHeroBannerSlideImage(slideId, targetImage)
+        cleanupOrphanedBannerFile(previousImage, slides)
+
+        await recordAuditLog({
+            actorId: request.auth.userId,
+            actorEmail: request.userEmail,
+            action: parsed.data.resetToDefault ? 'HERO_BANNER_RESET' : 'HERO_BANNER_UPDATED',
+            resource: 'HeroBanner',
+            resourceId: slideId,
+            details: { image: updatedSlide?.image },
+        })
+
+        response.json({
+            success: true,
+            message: parsed.data.resetToDefault
+                ? 'Banner image restored to default'
+                : 'Homepage banner image saved',
+            data: { slide: updatedSlide, slides },
+        })
+    } catch (error) { next(error) }
+})
+
+router.delete('/hero-banners/:slideId', async (request, response, next) => {
+    try {
+        const slideId = String(request.params.slideId || '').trim()
+        if (!HERO_SLIDE_IDS.includes(slideId)) {
+            return response.status(404).json({
+                success: false,
+                error: { code: 'SLIDE_NOT_FOUND', message: 'Homepage banner slide not found' },
+            })
+        }
+        const { slides, updatedSlide, previousImage } = await dbSetHeroBannerSlideImage(slideId, null)
+        cleanupOrphanedBannerFile(previousImage, slides)
+
+        await recordAuditLog({
+            actorId: request.auth.userId,
+            actorEmail: request.userEmail,
+            action: 'HERO_BANNER_RESET',
+            resource: 'HeroBanner',
+            resourceId: slideId,
+            details: { image: updatedSlide?.image },
+        })
+
+        response.json({
+            success: true,
+            message: 'Homepage banner image restored to default',
+            data: { slide: updatedSlide, slides },
+        })
     } catch (error) { next(error) }
 })
 
