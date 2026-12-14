@@ -139,16 +139,7 @@ MotoDC provides riders and motorcycle enthusiasts with an e-commerce platform ta
 3. Open your browser and navigate to:
    ```text
    http://localhost:5173
-   ```
-
----
-
-## 🔐 Default Admin Credentials (Development Mode)
-
-- **Login URL**: `http://localhost:5173/admin/login`
-- **Email**: `admin@motodc.com`
-- **Password**: `Admin@MotoDC2026!`
-- **Two-Factor OTP**: In development mode, the OTP code is logged directly to the backend console and included in the login API response (`devOtp`).
+   
 
 ---
 
