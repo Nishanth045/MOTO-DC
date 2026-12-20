@@ -58,7 +58,7 @@ async function adminRequest(path, options = {}) {
         const msg =
             result?.error?.message ||
             (res.status >= 500
-                ? 'Backend server is not reachable on port 5000. Please ensure the backend is running: npm run server'
+                ? 'The store server is unavailable. Please try again shortly.'
                 : `Request failed (${res.status})`)
         const err = new Error(msg)
         err.code = result?.error?.code

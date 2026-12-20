@@ -163,8 +163,8 @@ export function checkProductFitment({ productId, brand, model, year, variant }) 
 
 // ─── Customer Auth & Profile ─────────────────────────────────────────────────
 
-export function registerCustomer({ name, email, password }) {
-    return apiRequest('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password }) })
+export function registerCustomer({ name, email, password, code }) {
+    return apiRequest('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name, email, password, code }) })
 }
 
 export function loginCustomer({ email, password }) {
@@ -276,6 +276,10 @@ export function deleteAddress(id) {
 }
 
 // ─── Orders & Payments (COD + Razorpay) ──────────────────────────────────────
+
+export function previewOrder(payload) {
+    return apiRequest('/api/v1/orders/preview', { method: 'POST', body: JSON.stringify(payload) })
+}
 
 export function createOrder(payload = {}, idempotencyKey = null) {
     return apiRequest('/api/v1/orders', {
