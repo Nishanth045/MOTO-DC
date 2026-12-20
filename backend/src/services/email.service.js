@@ -1,21 +1,23 @@
 /**
- * email.service.js — Transactional email delivery via Nodemailer SMTP.
+ * email.service.js — Transactional email delivery via Brevo HTTPS or Nodemailer SMTP.
  *
  * Security guarantees:
  *   - OTP codes are NEVER returned in HTTP responses.
  *   - OTP codes are NEVER written to console/server logs.
  *   - In NODE_ENV === 'test' (isTestEnvironment), an in-memory capture outbox intercepts
  *     outbound messages so automated tests can read the emailed OTP and simulate failures.
- *   - Outside test mode, missing/failing SMTP raises OTP_DELIVERY_FAILED (HTTP 503)
+ *   - Outside test mode, a missing/failing mail service raises OTP_DELIVERY_FAILED (HTTP 503)
  *     instead of pretending an OTP was sent.
  */
 
 import nodemailer from 'nodemailer'
+import { z } from 'zod'
 import { env, isTestEnvironment } from '../config/environment.js'
 
 let _transporter = null
 let _transporterKey = ''
 let _testSmtpTransport = null
+let testBrevoFetch = null
 const testOtpCapture = new Map()
 const testMailOutbox = []
 let _simulateDeliveryFailure = false
@@ -26,6 +28,51 @@ export function isSmtpConfigured() {
         String(env.SMTP_USER || '').trim() &&
         String(env.SMTP_PASS || '').trim()
     )
+}
+
+function brevoSender() {
+    const from = (env.BREVO_SENDER_EMAIL || env.SMTP_FROM || '').trim()
+    const email = from.match(/<([^<>]+)>$/)?.[1] || from
+    return z.string().email().safeParse(email).success ? email : null
+}
+
+export function isEmailConfigured() {
+    return env.BREVO_API_KEY ? Boolean(brevoSender()) : isSmtpConfigured()
+}
+
+export function setTestBrevoFetch(mock) {
+    if (isTestEnvironment) testBrevoFetch = mock
+}
+
+// An ambiguous timeout may still have delivered the message. Never send it
+// again through SMTP automatically, or log the provider response or payload.
+async function deliverEmail(message) {
+    if (!env.BREVO_API_KEY || (isTestEnvironment && !testBrevoFetch)) return sendViaSmtp(message)
+    const sender = brevoSender()
+    if (!sender) throw createDeliveryFailureError(message.unconfiguredMessage)
+    try {
+        const send = isTestEnvironment ? testBrevoFetch : fetch
+        const response = await send('https://api.brevo.com/v3/smtp/email', {
+            method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.timeout(12000),
+            headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({
+                sender: { name: env.EMAIL_FROM_NAME || 'Moto DC Pitshop', email: sender },
+                to: [{ email: message.to }],
+                subject: message.subject,
+                htmlContent: message.html,
+                textContent: message.text,
+            }),
+        })
+        if (!response.ok) throw createDeliveryFailureError(message.rejectedMessage)
+        const { messageId } = await response.json()
+        if (!messageId || typeof messageId !== 'string') throw createDeliveryFailureError(message.rejectedMessage)
+        return { messageId, preview: null }
+    } catch (error) {
+        if (error?.code === 'OTP_DELIVERY_FAILED') throw error
+        throw createDeliveryFailureError(message.failedMessage)
+    }
 }
 
 export function setTestSmtpTransport(transport) {
@@ -55,6 +102,7 @@ export function clearCapturedTestEmails() {
         testOtpCapture.clear()
         _simulateDeliveryFailure = false
         _testSmtpTransport = null
+        testBrevoFetch = null
     }
 }
 
@@ -102,6 +150,10 @@ function getTransporter() {
     _transporter = nodemailer.createTransport({
         host,
         port: env.SMTP_PORT,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+        requireTLS: env.NODE_ENV === 'production',
         secure: Number(env.SMTP_PORT) === 465,
         auth: {
             user,
@@ -211,7 +263,7 @@ export async function sendAdminOtpEmail(toEmail, otp, expiryMinutes = 5) {
     })
     const text = `Your Moto DC Admin OTP is: ${otp}\nExpires in ${expiryMinutes} minutes. Do NOT share this code.`
 
-    if (isTestEnvironment && !_testSmtpTransport) {
+    if (isTestEnvironment && !_testSmtpTransport && !testBrevoFetch) {
         if (_simulateDeliveryFailure) {
             throw createDeliveryFailureError('Simulated email delivery failure')
         }
@@ -226,13 +278,13 @@ export async function sendAdminOtpEmail(toEmail, otp, expiryMinutes = 5) {
         return { messageId: 'test-captured', preview: null }
     }
 
-    return sendViaSmtp({
+    return deliverEmail({
         to: toEmail,
         subject,
         html,
         text,
         unconfiguredMessage:
-            'Admin email delivery is not configured (SMTP_HOST, SMTP_USER, SMTP_PASS missing). Configure SMTP before using email OTP.',
+            'Admin email delivery is unavailable. Please check the mail settings.',
         rejectedMessage: 'Mail service did not accept the admin verification email. Please try again.',
         failedMessage: 'Failed to send admin verification email. Please try again.',
         logLabel: 'Admin OTP email',
@@ -240,7 +292,8 @@ export async function sendAdminOtpEmail(toEmail, otp, expiryMinutes = 5) {
 }
 
 export async function sendCustomerOtpEmail(toEmail, otp, expiryMinutes = 5, purpose = 'SIGN_IN') {
-    const captureKey = purpose === 'PASSWORD_RESET' ? `reset:${toEmail}` : toEmail
+    const isSignup = purpose === 'SIGN_UP'
+    const captureKey = isSignup ? `signup:${toEmail}` : purpose === 'PASSWORD_RESET' ? `reset:${toEmail}` : toEmail
     const isReset = purpose === 'PASSWORD_RESET'
     const subject = isReset ? 'Moto DC Password Reset Code' : 'Moto DC Verification Code'
     const title = isReset ? 'Reset Your Moto DC Password' : 'Email Verification Code'
@@ -251,11 +304,12 @@ export async function sendCustomerOtpEmail(toEmail, otp, expiryMinutes = 5, purp
         expiryMinutes,
         notice: isReset
             ? 'If you did not request a password reset, you can safely ignore this email.'
-            : 'Enter this verification code to sign in to your Moto DC account.',
+            : isSignup ? 'Enter this code to create your Moto DC account. Ignore this email if you did not sign up.'
+                : 'Enter this verification code to sign in to your Moto DC account.',
     })
     const text = `${title}: ${otp}\nThis code expires in ${expiryMinutes} minutes.`
 
-    if (isTestEnvironment && !_testSmtpTransport) {
+    if (isTestEnvironment && !_testSmtpTransport && !testBrevoFetch) {
         if (_simulateDeliveryFailure) {
             throw createDeliveryFailureError('Simulated email delivery failure')
         }
@@ -270,13 +324,13 @@ export async function sendCustomerOtpEmail(toEmail, otp, expiryMinutes = 5, purp
         return { messageId: 'test-captured', preview: null }
     }
 
-    return sendViaSmtp({
+    return deliverEmail({
         to: toEmail,
         subject,
         html,
         text,
         unconfiguredMessage:
-            'Email delivery service is unavailable right now (SMTP not configured). Please try again later or sign in with password.',
+            'Email delivery is unavailable. Please try again later or sign in with your password.',
         rejectedMessage: 'Mail service rejected the verification email. Please verify your email address and retry.',
         failedMessage: 'Could not deliver verification email right now. Please try again.',
         logLabel: 'Customer OTP email',

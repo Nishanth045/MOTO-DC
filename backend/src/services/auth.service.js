@@ -11,7 +11,7 @@ import { env, isTestEnvironment } from '../config/environment.js'
 import { emailOtpChallenges, otpChallenges, refreshTokens, users } from '../data/store.js'
 import { getPrisma } from '../data/prisma.js'
 import {
-    isSmtpConfigured,
+    isEmailConfigured,
     isTestOtpDeliveryFailing,
     sendAdminOtpEmail,
     sendCustomerOtpEmail,
@@ -70,7 +70,8 @@ async function issueTokens(user) {
         env.JWT_ACCESS_SECRET,
         { expiresIn: '15m' }
     )
-    const refreshToken = crypto.randomBytes(48).toString('base64url')
+    const adminSession = ['ADMIN', 'SUPER_ADMIN'].includes(sessionUser.role)
+    const refreshToken = (adminSession ? 'admin.' : '') + crypto.randomBytes(48).toString('base64url')
     const tokenHash = hash(refreshToken)
     const expiresAt = new Date(Date.now() + REFRESH_TTL_MS)
 
@@ -93,8 +94,13 @@ async function issueTokens(user) {
 
 // ─── OTP helpers ──────────────────────────────────────────────────────────────
 
-async function upsertOtpChallenge(identity, code) {
-    const codeHash = hash(code)
+function otpDigest(identity, code, context = '') {
+    return crypto.createHmac('sha256', env.JWT_REFRESH_SECRET)
+        .update(JSON.stringify([identity, code, context])).digest('hex')
+}
+
+async function upsertOtpChallenge(identity, code, context) {
+    const codeHash = otpDigest(identity, code, context)
     const expiresAt = new Date(Date.now() + OTP_TTL_MS)
     const prisma = await getPrisma()
     if (prisma) {
@@ -145,85 +151,41 @@ export function isSmsOtpConfigured() {
 export function getOtpCapabilities() {
     return {
         email: true,
-        emailConfigured: isSmtpConfigured(),
+        emailConfigured: isEmailConfigured(),
         sms: isSmsOtpConfigured(),
     }
 }
 
-async function consumeOtpChallenge(identity, code) {
-    const cleanCode = String(code || '').trim()
-    const prisma = await getPrisma()
-    if (prisma) {
-        const challenge = await prisma.otpChallenge.findUnique({ where: { identity } })
-        if (!challenge || challenge.expiresAt < new Date()) {
-            if (challenge) {
-                await prisma.otpChallenge.delete({ where: { identity } }).catch(() => {})
-            }
-            const err = new Error('Verification code has expired or was already used. Please request a new code.')
-            err.statusCode = 400
-            err.code = 'OTP_EXPIRED'
-            throw err
-        }
-        if (challenge.attempts >= 5) {
-            await prisma.otpChallenge.delete({ where: { identity } }).catch(() => {})
-            const err = new Error('Too many incorrect attempts. Please request a new verification code.')
-            err.statusCode = 400
-            err.code = 'OTP_EXPIRED'
-            throw err
-        }
-        const updated = await prisma.otpChallenge.update({
-            where: { identity },
-            data: { attempts: { increment: 1 } },
-        })
-        if (!safeTimingEqualString(hash(cleanCode), challenge.codeHash)) {
-            if (updated.attempts >= 5) {
-                await prisma.otpChallenge.delete({ where: { identity } }).catch(() => {})
-                const err = new Error('Too many incorrect attempts. Please request a new verification code.')
-                err.statusCode = 400
-                err.code = 'OTP_EXPIRED'
-                throw err
-            }
-            const err = new Error('Incorrect verification code. Please check your code and try again.')
-            err.statusCode = 400
-            err.code = 'INVALID_OTP'
-            throw err
-        }
-        await prisma.otpChallenge.delete({ where: { identity } })
-        return true
-    }
+function authError(code, message, statusCode = 400) {
+    return Object.assign(new Error(message), { code, statusCode })
+}
 
+async function consumeOtpChallenge(identity, code, context) {
+    const digest = otpDigest(identity, String(code).trim(), context)
+    const expired = () => authError('OTP_EXPIRED', 'Verification code has expired or was already used. Please request a new code.')
+    const prisma = await getPrisma()
     const store = identity.includes('@') ? emailOtpChallenges : otpChallenges
-    const challenge = store.get(identity)
-    if (!challenge || challenge.expiresAt < Date.now()) {
-        if (challenge) store.delete(identity)
-        const err = new Error('Verification code has expired or was already used. Please request a new code.')
-        err.statusCode = 400
-        err.code = 'OTP_EXPIRED'
-        throw err
-    }
-    if (challenge.attempts >= 5) {
-        store.delete(identity)
-        const err = new Error('Too many incorrect attempts. Please request a new verification code.')
-        err.statusCode = 400
-        err.code = 'OTP_EXPIRED'
-        throw err
-    }
-    challenge.attempts += 1
-    if (!safeTimingEqualString(hash(cleanCode), challenge.codeHash)) {
-        if (challenge.attempts >= 5) {
-            store.delete(identity)
-            const err = new Error('Too many incorrect attempts. Please request a new verification code.')
-            err.statusCode = 400
-            err.code = 'OTP_EXPIRED'
-            throw err
+    const challenge = prisma ? await prisma.otpChallenge.findUnique({ where: { identity } }) : store.get(identity)
+    if (!challenge || Number(challenge.expiresAt) <= Date.now() || challenge.attempts >= 5) throw expired()
+    const matches = safeTimingEqualString(digest, challenge.codeHash)
+    if (prisma) {
+        // Conditional writes ensure that only one verifier can consume the code,
+        // and that a stale attempt cannot consume a replacement challenge.
+        const where = {
+            identity, codeHash: challenge.codeHash, expiresAt: { gt: new Date() }, attempts: { lt: 5 },
         }
-        const err = new Error('Incorrect verification code. Please check your code and try again.')
-        err.statusCode = 400
-        err.code = 'INVALID_OTP'
-        throw err
+        const result = matches
+            ? await prisma.otpChallenge.deleteMany({ where })
+            : await prisma.otpChallenge.updateMany({ where, data: { attempts: { increment: 1 } } })
+        if (!result.count) throw expired()
+    } else if (matches) {
+        store.delete(identity)
+    } else {
+        store.set(identity, { ...challenge, attempts: challenge.attempts + 1 })
     }
-    store.delete(identity)
-    return true
+    if (matches) return true
+    if (challenge.attempts >= 4) throw expired()
+    throw authError('INVALID_OTP', 'Incorrect verification code. Please check your code and try again.')
 }
 
 // ─── user resolution ──────────────────────────────────────────────────────────
@@ -313,63 +275,68 @@ export async function requestEmailOtp(email) {
     return { expiresIn: OTP_TTL_MS / 1000, email: normalizedEmail }
 }
 
+// Storefront sign-in never confers staff access, including after an account
+// is promoted. Only the dedicated password + admin OTP flow issues staff tokens.
+async function customerSession(user) {
+    if (user.status === 'SUSPENDED') throw authError('ACCOUNT_SUSPENDED', 'Account suspended. Contact support.', 403)
+    const customer = { ...withRole(user), role: 'CUSTOMER' }
+    return { user: customer, ...await issueTokens(customer) }
+}
+
 export async function verifyOtp(phone, code) {
     const normalizedPhone = normalizePhone(phone)
     await consumeOtpChallenge(normalizedPhone, code)
     const user = await findOrCreateUserByIdentity('phone', normalizedPhone)
-    return { user: withRole(user), ...await issueTokens(user) }
+    return customerSession(user)
 }
 
 export async function verifyEmailOtp(email, code) {
     const normalizedEmail = String(email).trim().toLowerCase()
     await consumeOtpChallenge(normalizedEmail, code)
     const user = await findOrCreateUserByIdentity('email', normalizedEmail)
-    return { user: withRole(user), ...await issueTokens(user) }
+    return customerSession(user)
 }
 
-export async function register({ email, password, name }) {
-    const normalizedEmail = email.trim().toLowerCase()
+export async function register({ email, password, name, code }) {
+    const normalized = email.trim().toLowerCase()
+    const key = `email:${normalized}`
     const prisma = await getPrisma()
+    const exists = prisma ? await prisma.user.findUnique({ where: { email: normalized }, select: { id: true } }) : users.has(key)
+    const duplicate = () => authError('ACCOUNT_EXISTS', 'An account with this email already exists', 409)
+    if (exists) throw duplicate()
 
-    if (prisma) {
-        const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } })
-        if (existing) {
-            const error = new Error('An account with this email already exists')
-            error.statusCode = 409
-            error.code = 'ACCOUNT_EXISTS'
+    // Bind the challenge to this exact registration. No pending password or
+    // incomplete account is stored, and sign-in/reset codes are separate.
+    const identity = `signup:${normalized}`
+    const context = JSON.stringify([name.trim(), password])
+    if (!code) {
+        const otp = crypto.randomInt(100000, 1000000).toString()
+        await upsertOtpChallenge(identity, otp, context)
+        try {
+            await sendCustomerOtpEmail(normalized, otp, env.OTP_EXPIRE_MINUTES, 'SIGN_UP')
+        } catch (error) {
+            await deleteOtpChallenge(identity)
             throw error
         }
-        const user = await prisma.user.create({
-            data: {
-                email: normalizedEmail,
-                name: name.trim(),
-                passwordHash: hashPassword(password),
-                role: 'CUSTOMER',
-                status: 'ACTIVE',
-                lastLoginAt: new Date(),
-            },
-        })
-        return { user: withRole(user), ...await issueTokens(user) }
+        return { verificationRequired: true, email: normalized, expiresIn: OTP_TTL_MS / 1000 }
     }
-
-    const key = `email:${normalizedEmail}`
-    if (users.has(key)) {
-        const error = new Error('An account with this email already exists')
-        error.statusCode = 409
-        error.code = 'ACCOUNT_EXISTS'
-        throw error
+    await consumeOtpChallenge(identity, code, context)
+    const data = {
+        email: normalized, name: name.trim(), passwordHash: hashPassword(password),
+        role: 'CUSTOMER', status: 'ACTIVE', lastLoginAt: new Date(),
     }
-    const user = {
-        id: `user_${crypto.randomUUID()}`,
-        email: normalizedEmail,
-        name: name.trim(),
-        passwordHash: hashPassword(password),
-        role: 'CUSTOMER',
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
+    if (prisma) {
+        try {
+            return customerSession(await prisma.user.create({ data }))
+        } catch (error) {
+            if (error.code === 'P2002') throw duplicate()
+            throw error
+        }
     }
+    if (users.has(key)) throw duplicate()
+    const user = { id: `user_${crypto.randomUUID()}`, createdAt: new Date().toISOString(), ...data }
     users.set(key, user)
-    return { user: withRole(user), ...await issueTokens(user) }
+    return customerSession(user)
 }
 
 export async function login({ email, password }) {
@@ -394,7 +361,7 @@ export async function login({ email, password }) {
             where: { id: user.id },
             data: { lastLoginAt: new Date() },
         })
-        return { user: withRole(updated), ...await issueTokens(updated) }
+        return customerSession(updated)
     }
 
     const user = users.get(`email:${normalizedEmail}`)
@@ -410,7 +377,7 @@ export async function login({ email, password }) {
         error.code = 'ACCOUNT_SUSPENDED'
         throw error
     }
-    return { user: withRole(user), ...await issueTokens(user) }
+    return customerSession(user)
 }
 
 // ─── Password Recovery ────────────────────────────────────────────────────────
@@ -561,6 +528,13 @@ export async function resendAdminOtp(email) {
         throw error
     }
 
+    const identity = `admin:${normalizedEmail}`
+    const prisma = await getPrisma()
+    const pending = prisma ? await prisma.otpChallenge.findUnique({ where: { identity } }) : emailOtpChallenges.get(identity)
+    if (!pending || Number(pending.expiresAt) <= Date.now() || pending.attempts >= 5) {
+        throw authError('ADMIN_LOGIN_REQUIRED', 'Please sign in with your admin password again.', 401)
+    }
+
     const code = crypto.randomInt(100000, 1000000).toString()
     await upsertOtpChallenge(`admin:${normalizedEmail}`, code)
 
@@ -642,6 +616,14 @@ export async function verifyAdminOtp(email, code) {
 
 // ─── Refresh / Logout / Purge ─────────────────────────────────────────────────
 
+async function renewedSession(user, token) {
+    if (!token.startsWith('admin.')) return customerSession(user)
+    if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role) || user.email !== env.ADMIN_EMAIL?.trim().toLowerCase()) {
+        throw authError('INVALID_REFRESH_TOKEN', 'Please sign in again.', 401)
+    }
+    return { user: withRole(user), ...await issueTokens(user) }
+}
+
 export async function rotateRefreshToken(token) {
     const tokenHash = hash(token)
     const prisma = await getPrisma()
@@ -654,8 +636,11 @@ export async function rotateRefreshToken(token) {
             err.code = 'INVALID_REFRESH_TOKEN'
             throw err
         }
-        await prisma.refreshToken.update({ where: { tokenHash }, data: { revokedAt: new Date() } })
-        return { user: withRole(stored.user), ...await issueTokens(stored.user) }
+        const claimed = await prisma.refreshToken.updateMany({
+            where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() } }, data: { revokedAt: new Date() },
+        })
+        if (!claimed.count) throw authError('INVALID_REFRESH_TOKEN', 'Please sign in again.', 401)
+        return renewedSession(stored.user, token)
     }
 
     const stored = refreshTokens.get(tokenHash)
@@ -673,7 +658,7 @@ export async function rotateRefreshToken(token) {
         err.code = 'INVALID_REFRESH_TOKEN'
         throw err
     }
-    return { user: withRole(user), ...await issueTokens(user) }
+    return renewedSession(user, token)
 }
 
 export async function revokeRefreshToken(token) {

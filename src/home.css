@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&display=swap');
 
 :root {
   --font-main: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -1483,3 +1482,20 @@ img {
     grid-template-columns: 1fr !important;
   }
 }
+
+/* Keep the address form and final review usable on short screens. */
+.cart-drawer,
+.payment-modal {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.payment-modal {
+  max-height: calc(100dvh - 2rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cart-drawer form input { min-width: 0; width: 100%; }
+.checkout-breakdown { display: grid; gap: .6rem; margin-bottom: 1.25rem; font-size: .9rem; }
+.checkout-breakdown > div { display: flex; justify-content: space-between; gap: 1rem; }
+.checkout-breakdown strong { white-space: nowrap; }
+.auth-modal { overflow-wrap: anywhere; }

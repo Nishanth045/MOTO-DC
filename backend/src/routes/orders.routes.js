@@ -15,13 +15,16 @@ import {
     dbUpdateOrderStatus,
 } from '../services/db.service.js'
 import { getPrisma } from '../data/prisma.js'
+import { isCodEnabled } from '../services/checkout.js'
 import { env } from '../config/environment.js'
 import { z } from 'zod'
 
 const router = Router()
 
 const checkoutSchema = z.object({
-    addressId: z.string().optional(),
+    addressId: z.string().min(1).optional(),
+    method: z.literal('COD').optional(),
+    quote: z.string().length(64).optional(),
     couponCode: z.string().trim().max(32).optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
     shippingName: z.string().trim().max(80).optional(),
@@ -41,13 +44,92 @@ function generateOrderNumber() {
 }
 
 async function computePricingRules() {
-    const settings = await dbGetStoreSettings('general').catch(() => ({}))
+    const settings = await dbGetStoreSettings('general')
     return {
         freeShippingThreshold: Number(settings?.freeShippingThreshold ?? 3000),
         shippingFee: Number(settings?.shippingFee ?? 150),
         taxRate: Number(settings?.taxRatePercent ?? 18) / 100,
     }
 }
+
+function checkoutError(message, code = 'CHECKOUT_CHANGED', statusCode = 409) {
+    return Object.assign(new Error(message), { code, statusCode })
+}
+
+async function priceCart(items, pricing, couponCode, db) {
+    const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    let discount = 0
+    let appliedCoupon = null
+    if (couponCode) {
+        const code = couponCode.toUpperCase()
+        const coupon = db ? await db.coupon.findUnique({ where: { code } }) : memCoupons.get(code)
+        if (!coupon?.active || (coupon.expiresAt && new Date(coupon.expiresAt) <= new Date())) {
+            throw checkoutError('This coupon is invalid or expired. Remove it or try another code.', 'INVALID_COUPON', 400)
+        }
+        appliedCoupon = code
+        discount = coupon.discountType === 'PERCENT'
+            ? Math.round((subtotal * Math.min(100, coupon.discountValue)) / 100)
+            : Math.min(subtotal, coupon.discountValue)
+    }
+    const net = Math.max(0, subtotal - discount)
+    const tax = Math.round(net * pricing.taxRate)
+    const shipping = net >= pricing.freeShippingThreshold || net === 0 ? 0 : pricing.shippingFee
+    return { subtotal, discount, tax, shipping, total: net + tax + shipping, appliedCoupon }
+}
+
+function quoteId(items, totals, address) {
+    if (!address?.name || !address?.phone || !address.line1 || !address.city || !address.state || !address.postalCode) {
+        throw checkoutError('Please add a complete delivery address with your name and phone.', 'ADDRESS_REQUIRED', 400)
+    }
+    const lines = items.map(({ productId, variantId, quantity, unitPrice }) =>
+        JSON.stringify([productId, variantId || null, quantity, unitPrice])).sort()
+    const destination = [address.userId, address.id, address.name, address.phone, address.line1, address.line2,
+        address.city, address.state, address.postalCode, address.country]
+    return crypto.createHash('sha256').update(JSON.stringify([lines, totals, destination])).digest('hex')
+}
+
+function validateQuote(details, items, totals, address) {
+    if (details.method === 'COD' && quoteId(items, totals, address) !== details.quote) {
+        throw checkoutError('Your cart, price or address changed. Close this window and review your order again.')
+    }
+}
+
+function codPayment(number, amount) {
+    return { provider: 'COD', method: 'COD', amount, currency: 'INR', status: 'PENDING_COD', reference: `COD-${number}` }
+}
+
+function initialOrderState(cod) {
+    const status = cod ? 'CONFIRMED' : 'PAYMENT_PENDING'
+    const note = cod ? 'Cash on Delivery confirmed' : 'Order created'
+    return { status, statusHistory: [{ status, note, timestamp: new Date().toISOString() }] }
+}
+
+// Review does not create an order, change stock or clear the customer's cart.
+router.post('/preview', async (request, response, next) => {
+    try {
+        const { addressId, couponCode } = checkoutSchema.parse(request.body)
+        const userId = request.auth.userId
+        if (!await isCodEnabled()) throw checkoutError('Cash on delivery is temporarily unavailable.', 'COD_UNAVAILABLE')
+        const prisma = await getPrisma()
+        const address = addressId && (prisma
+            ? await prisma.address.findFirst({ where: { id: addressId, userId } })
+            : addresses.get(addressId))
+        if (!address || address.userId !== userId) throw checkoutError('Please select a delivery address.', 'ADDRESS_NOT_FOUND', 404)
+        const cart = await getUserCartSummary(userId)
+        if (!cart.items.length) throw checkoutError('Add an item before checkout.', 'EMPTY_CART', 400)
+        const items = cart.items.map((item) => ({ ...item, unitPrice: Number(item.product.price) }))
+        const totals = await priceCart(items, await computePricingRules(), couponCode, prisma)
+        const lines = items.map(({ id, product, variantLabel, quantity, unitPrice }) => ({
+            id, name: variantLabel ? `${product.name} (${variantLabel})` : product.name, quantity, amount: quantity * unitPrice,
+        }))
+        const destination = [address.name, address.line1, address.line2, address.city, address.state, address.postalCode].filter(Boolean).join(', ')
+        response.json({ success: true, data: { ...totals, lines, destination, quote: quoteId(items, totals, address) } })
+    } catch (error) {
+        if (error instanceof z.ZodError) return response.status(400).json({ success: false, error: { code: 'INVALID_CHECKOUT', message: error.issues[0].message } })
+        if (error.statusCode) return response.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } })
+        next(error)
+    }
+})
 
 async function createOrderWithTransaction(prisma, { userId, addressId, inlineShipping, couponCode, idempotencyKey }) {
     const pricing = await computePricingRules()
@@ -184,30 +266,18 @@ async function createOrderWithTransaction(prisma, { userId, addressId, inlineShi
         }
 
         // 4. Calculate totals & optional coupon server-side
-        const subtotal = orderItemsData.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
-        let discount = 0
-        let appliedCoupon = null
-        if (couponCode) {
-            const normalizedCode = couponCode.toUpperCase()
-            const coupon = await tx.coupon.findUnique({ where: { code: normalizedCode } })
-            if (coupon && coupon.active && (!coupon.expiresAt || coupon.expiresAt > new Date())) {
-                appliedCoupon = coupon.code
-                discount = coupon.discountType === 'PERCENT'
-                    ? Math.round((subtotal * Math.min(100, coupon.discountValue)) / 100)
-                    : Math.min(subtotal, coupon.discountValue)
-            }
-        }
-        const netSubtotal = Math.max(0, subtotal - discount)
-        const tax = Math.round(netSubtotal * pricing.taxRate)
-        const shipping = netSubtotal >= pricing.freeShippingThreshold || netSubtotal === 0 ? 0 : pricing.shippingFee
-        const total = netSubtotal + tax + shipping
+        const totals = await priceCart(orderItemsData, pricing, couponCode, tx)
+        const { subtotal, discount, tax, shipping, total, appliedCoupon } = totals
+        const cod = inlineShipping.method === 'COD'
+        validateQuote(inlineShipping, orderItemsData, totals, addressRow)
         const orderNumber = generateOrderNumber()
 
         const created = await tx.order.create({
             data: {
                 number: orderNumber,
                 idempotencyKey: idempotencyKey || null,
-                status: 'PAYMENT_PENDING',
+                ...initialOrderState(cod),
+                ...(cod ? { payment: { create: codPayment(orderNumber, total) } } : {}),
                 subtotal,
                 discount,
                 tax,
@@ -215,7 +285,6 @@ async function createOrderWithTransaction(prisma, { userId, addressId, inlineShi
                 total,
                 couponCode: appliedCoupon,
                 currency: 'INR',
-                statusHistory: [{ status: 'PAYMENT_PENDING', note: 'Order created', timestamp: new Date().toISOString() }],
                 userId,
                 addressId: addressRow?.id || null,
                 shippingName: addressRow?.name || inlineShipping?.shippingName || null,
@@ -236,7 +305,7 @@ async function createOrderWithTransaction(prisma, { userId, addressId, inlineShi
                     })),
                 },
             },
-            include: { items: true },
+            include: { items: true, payment: true },
         })
 
         // 5. Record InventoryTransaction ledger rows
@@ -277,6 +346,11 @@ router.post('/', async (request, response, next) => {
         }
 
         const idempotencyKey = request.header('idempotency-key') || parsed.data.idempotencyKey || undefined
+        const cod = parsed.data.method === 'COD'
+        if (cod && (!idempotencyKey || idempotencyKey.length > 100 || !parsed.data.quote || !parsed.data.addressId)) {
+            throw checkoutError('Please review the order before confirming.', 'REVIEW_REQUIRED', 400)
+        }
+        if (cod && !await isCodEnabled()) throw checkoutError('Cash on delivery is temporarily unavailable.', 'COD_UNAVAILABLE')
         const prisma = await getPrisma()
 
         if (prisma) {
@@ -290,7 +364,7 @@ router.post('/', async (request, response, next) => {
             return response.status(existing ? 200 : 201).json({
                 success: true,
                 data: order,
-                message: existing ? 'Order already created for this checkout request' : 'Order created; payment is pending',
+                message: existing ? 'Order already created for this checkout request' : cod ? 'Cash on Delivery confirmed' : 'Order created; payment is pending',
             })
         }
 
@@ -324,6 +398,7 @@ router.post('/', async (request, response, next) => {
         }
 
         const items = []
+        const reservations = []
         for (const entry of cartSummary.items) {
             const product = findProductById(entry.productId) || await findProduct(entry.productId)
             if (!product) {
@@ -345,10 +420,12 @@ router.post('/', async (request, response, next) => {
                         error: { code: 'STOCK_CHANGED', message: 'One or more options are no longer available' },
                     })
                 }
-                targetVariant.stock -= entry.quantity
-                product.stock = product.variants
-                    .filter((v) => (v.status || 'ACTIVE') === 'ACTIVE')
-                    .reduce((sum, v) => sum + Number(v.stock || 0), 0)
+                reservations.push(() => {
+                    targetVariant.stock -= entry.quantity
+                    product.stock = product.variants
+                        .filter((v) => (v.status || 'ACTIVE') === 'ACTIVE')
+                        .reduce((sum, v) => sum + Number(v.stock || 0), 0)
+                })
                 items.push({
                     product,
                     productId: product.id,
@@ -364,7 +441,7 @@ router.post('/', async (request, response, next) => {
                         error: { code: 'STOCK_CHANGED', message: 'One or more items are no longer available' },
                     })
                 }
-                product.stock -= entry.quantity
+                reservations.push(() => { product.stock -= entry.quantity })
                 items.push({
                     product,
                     productId: product.id,
@@ -376,33 +453,22 @@ router.post('/', async (request, response, next) => {
             }
         }
 
-        const pricing = await computePricingRules()
-        const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
-        let discount = 0
-        if (parsed.data.couponCode) {
-            const coupon = memCoupons.get(parsed.data.couponCode.toUpperCase())
-            if (coupon?.active) {
-                discount = coupon.discountType === 'PERCENT'
-                    ? Math.round((subtotal * coupon.discountValue) / 100)
-                    : Math.min(subtotal, coupon.discountValue)
-            }
-        }
-        const netSubtotal = Math.max(0, subtotal - discount)
-        const tax = Math.round(netSubtotal * pricing.taxRate)
-        const shipping = netSubtotal >= pricing.freeShippingThreshold || netSubtotal === 0 ? 0 : pricing.shippingFee
-
+        const totals = await priceCart(items, await computePricingRules(), parsed.data.couponCode)
+        const { subtotal, discount, tax, shipping, total, appliedCoupon } = totals
+        validateQuote(parsed.data, items, totals, addressData)
+        const number = generateOrderNumber()
         const order = {
             id: `order_${crypto.randomUUID()}`,
-            number: generateOrderNumber(),
+            number,
             idempotencyKey: idempotencyKey || null,
-            status: 'PAYMENT_PENDING',
-            statusHistory: [{ status: 'PAYMENT_PENDING', note: 'Order created', timestamp: new Date().toISOString() }],
+            ...initialOrderState(cod),
+            couponCode: appliedCoupon,
             items,
             subtotal,
             discount,
             tax,
             shipping,
-            total: netSubtotal + tax + shipping,
+            total,
             currency: 'INR',
             createdAt: new Date().toISOString(),
             userId,
@@ -417,13 +483,17 @@ router.post('/', async (request, response, next) => {
             shippingPhone: addressData?.phone || parsed.data.shippingPhone || null,
         }
 
+        for (const reserve of reservations) reserve()
+        if (cod) {
+            order.payment = await dbCreatePayment({ ...codPayment(number, total), id: crypto.randomUUID(), orderId: order.id })
+        }
         const created = await dbCreateOrder(order)
         await clearUserCart(userId)
 
         return response.status(201).json({
             success: true,
             data: created,
-            message: 'Order created; payment is pending',
+            message: cod ? 'Cash on Delivery confirmed' : 'Order created; payment is pending',
         })
     } catch (error) {
         if (error.statusCode) {
@@ -464,6 +534,9 @@ router.post('/:id/pay', async (request, response, next) => {
 
         const method = parsed.data.method
         if (method === 'COD') {
+            if (!await isCodEnabled()) {
+                return response.status(409).json({ success: false, error: { code: 'COD_UNAVAILABLE', message: 'Cash on delivery is temporarily unavailable.' } })
+            }
             const payment = await dbCreatePayment({
                 id: `pay_${crypto.randomUUID()}`,
                 provider: 'COD',
@@ -535,7 +608,15 @@ router.post('/:id/cancel', async (request, response, next) => {
 
         const prisma = await getPrisma()
         if (prisma) {
-            await prisma.$transaction(async (tx) => {
+            const cancelled = await prisma.$transaction(async (tx) => {
+                const claim = await tx.order.updateMany({
+                    where: { id: order.id, userId: request.auth.userId, status: order.status },
+                    data: { status: 'CANCELLED', statusHistory: [
+                        ...(Array.isArray(order.statusHistory) ? order.statusHistory : []),
+                        { status: 'CANCELLED', note: 'Cancelled by customer', timestamp: new Date().toISOString() },
+                    ] },
+                })
+                if (!claim.count) return null
                 for (const item of order.items || []) {
                     const product = await tx.product.findUnique({ where: { id: item.productId } })
                     if (product) {
@@ -584,7 +665,10 @@ router.post('/:id/cancel', async (request, response, next) => {
                         data: { status: 'CANCELLED' },
                     })
                 }
+                return tx.order.findUnique({ where: { id: order.id }, include: { items: true, payment: true } })
             }, { maxWait: 10_000, timeout: 25_000 })
+            if (!cancelled) return response.status(409).json({ success: false, error: { code: 'CANNOT_CANCEL', message: 'Order status changed. Refresh your orders.' } })
+            return response.json({ success: true, data: cancelled, message: 'Order cancelled and reserved stock restored' })
         } else {
             for (const item of order.items || []) {
                 const product = findProductById(item.productId) || await findProduct(item.productId)

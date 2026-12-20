@@ -185,7 +185,7 @@ export default function CinematicHero({ scrollTo, onExploreAccessories }) {
             </div>
             <div>
               <h3>Secure Checkout</h3>
-              <p>UPI, Cards, Net Banking &amp; Cash on Delivery</p>
+              <p>Cash on Delivery</p>
             </div>
           </div>
         </div>

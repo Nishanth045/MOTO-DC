@@ -35,6 +35,9 @@ const environmentSchema = z.object({
     OTP_EXPIRE_MINUTES: z.coerce.number().int().positive().default(5),
 
     // ── SMTP email (for OTP delivery & recovery) ─────────────────────────────
+    BREVO_API_KEY: z.string().trim().optional(),
+    BREVO_SENDER_EMAIL: z.string().trim().optional(),
+    EMAIL_FROM_NAME: z.string().trim().optional(),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
     SMTP_USER: z.string().optional(),
@@ -58,6 +61,7 @@ if (!rawEnv.CLIENT_ORIGIN && rawEnv.CLIENT_URL) rawEnv.CLIENT_ORIGIN = rawEnv.CL
 if (!rawEnv.JWT_ACCESS_SECRET && rawEnv.JWT_SECRET) rawEnv.JWT_ACCESS_SECRET = rawEnv.JWT_SECRET
 if (!rawEnv.OTP_EXPIRE_MINUTES && rawEnv.OTP_EXPIRY_MINUTES) rawEnv.OTP_EXPIRE_MINUTES = rawEnv.OTP_EXPIRY_MINUTES
 
+if (!rawEnv.BREVO_SENDER_EMAIL) rawEnv.BREVO_SENDER_EMAIL = rawEnv.EMAIL_FROM || rawEnv.EMAIL_FROM_ADDRESS || rawEnv.BREVO_FROM_EMAIL
 const parsed = environmentSchema.parse(rawEnv)
 
 if (isTestProcess) {
@@ -69,10 +73,11 @@ if (isTestProcess) {
 } else if (parsed.NODE_ENV === 'production') {
     const missing = []
     if (!parsed.DATABASE_URL) missing.push('DATABASE_URL')
+    if (!parsed.USE_DATABASE) missing.push('USE_DATABASE=true')
     if (!parsed.JWT_ACCESS_SECRET) missing.push('JWT_ACCESS_SECRET')
     if (!parsed.JWT_REFRESH_SECRET) missing.push('JWT_REFRESH_SECRET')
     if (!parsed.ADMIN_EMAIL) missing.push('ADMIN_EMAIL')
-    if (!parsed.ADMIN_PASSWORD_HASH && !parsed.ADMIN_PASSWORD) missing.push('ADMIN_PASSWORD_HASH')
+    if (!parsed.ADMIN_PASSWORD_HASH) missing.push('ADMIN_PASSWORD_HASH')
     if (missing.length > 0) {
         throw new Error(`[config] Missing required production environment variables: ${missing.join(', ')}`)
     }

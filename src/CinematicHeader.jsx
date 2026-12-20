@@ -357,7 +357,7 @@ export default function CinematicHeader({
                 <span className="mdc-marquee-dot" /> Easy 7-Day Returns
               </span>
               <span className="mdc-marquee-item">
-                <span className="mdc-marquee-dot" /> UPI, Cards &amp; COD Accepted
+                <span className="mdc-marquee-dot" /> Cash on Delivery Available
               </span>
               <span className="mdc-marquee-item">
                 <span className="mdc-marquee-dot" /> Free Shipping Above ₹3,000

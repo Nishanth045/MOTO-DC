@@ -21,13 +21,9 @@ import {
 import { partCategories } from '../../../src/data/bikeData.js'
 import { HERO_SLIDES, HERO_SLIDE_IDS, mergeHeroSlides } from '../../../src/data/heroSlides.js'
 
-async function prismaOrNull() {
-    try {
-        return await getPrisma()
-    } catch {
-        return null
-    }
-}
+// getPrisma returns null only for intentional offline/test mode. Propagate
+// connection failures so a production outage never activates the demo catalog.
+const prismaOrNull = getPrisma
 
 const DEFAULT_PAGE_SIZE = 20
 const MAX_PAGE_SIZE = 100

@@ -19,12 +19,12 @@ router.get('/', async (request, response, next) => {
                 select: { id: true, email: true, phone: true, name: true, role: true, status: true, lastLoginAt: true, createdAt: true },
             })
             if (!user) return response.status(404).json({ success: false, error: { code: 'PROFILE_NOT_FOUND', message: 'Profile not found' } })
-            return response.json({ success: true, data: user })
+            return response.json({ success: true, data: { ...user, role: request.auth.role } })
         }
         const user = [...users.values()].find((item) => item.id === request.auth.userId)
         if (!user) return response.status(404).json({ success: false, error: { code: 'PROFILE_NOT_FOUND', message: 'Profile not found' } })
-        const { passwordHash, ...safeUser } = user
-        response.json({ success: true, data: safeUser })
+        const { passwordHash: _passwordHash, ...safeUser } = user
+        response.json({ success: true, data: { ...safeUser, role: request.auth.role } })
     } catch (error) {
         next(error)
     }
@@ -46,13 +46,13 @@ router.patch('/', async (request, response, next) => {
                 },
                 select: { id: true, email: true, phone: true, name: true, role: true, status: true, createdAt: true },
             })
-            return response.json({ success: true, data: updated })
+            return response.json({ success: true, data: { ...updated, role: request.auth.role } })
         }
         const user = [...users.values()].find((item) => item.id === request.auth.userId)
         if (!user) return response.status(404).json({ success: false, error: { code: 'PROFILE_NOT_FOUND', message: 'Profile not found' } })
         Object.assign(user, parsed.data)
-        const { passwordHash, ...safeUser } = user
-        response.json({ success: true, data: safeUser })
+        const { passwordHash: _passwordHash, ...safeUser } = user
+        response.json({ success: true, data: { ...safeUser, role: request.auth.role } })
     } catch (error) {
         next(error)
     }
