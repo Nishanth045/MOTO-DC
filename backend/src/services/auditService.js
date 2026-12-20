@@ -1,79 +1,78 @@
-import { adminAuditLogs } from '../data/store.js'
-import { getPrismaClient } from '../config/database.js'
+import { getPrisma } from '../data/prisma.js'
+import { adminAuditLogs as memAuditLogs } from '../data/store.js'
 
-/**
- * Admin Audit Log Service
- * Records sensitive administrative actions for security compliance.
- */
-
-export async function recordAdminAudit({
-  adminId = null,
-  action, // PRODUCT_CREATED, PRODUCT_UPDATED, PRODUCT_DELETED, PRICE_CHANGED, STOCK_CHANGED, ORDER_STATUS_CHANGED, SETTINGS_CHANGED
-  entity,
-  entityId,
-  oldValue = null,
-  newValue = null,
-  ipAddress = '127.0.0.1',
-}) {
-  const prisma = getPrismaClient()
-  const logEntry = {
-    id: `log_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
-    adminId,
-    action,
-    entity,
-    entityId: String(entityId),
-    oldValue: typeof oldValue === 'object' && oldValue !== null ? JSON.stringify(oldValue) : (oldValue ? String(oldValue) : null),
-    newValue: typeof newValue === 'object' && newValue !== null ? JSON.stringify(newValue) : (newValue ? String(newValue) : null),
-    ipAddress,
-    createdAt: new Date(),
-  }
-
-  if (prisma) {
-    try {
-      await prisma.adminAuditLog.create({
+export async function recordAuditLog({ actorId = null, actorEmail = null, action, resource, resourceId = null, details = null, ipAddress = null }) {
+  try {
+    const prisma = await getPrisma()
+    if (prisma) {
+      return await prisma.adminAuditLog.create({
         data: {
-          adminId,
+          actorId,
+          actorEmail,
           action,
-          entity,
-          entityId: logEntry.entityId,
-          oldValue: logEntry.oldValue,
-          newValue: logEntry.newValue,
+          resource,
+          resourceId,
+          details: details || undefined,
           ipAddress,
         },
       })
-    } catch (err) {
-      console.warn('[AuditService] Prisma log write error:', err.message)
     }
+    const entry = {
+      id: `audit_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      actorId,
+      actorEmail,
+      action,
+      resource,
+      resourceId,
+      details,
+      ipAddress,
+      createdAt: new Date().toISOString(),
+    }
+    memAuditLogs.unshift(entry)
+    return entry
+  } catch {
+    return null
   }
-
-  adminAuditLogs.unshift(logEntry)
-  return logEntry
 }
 
-export async function getAdminAuditLogs(limit = 50) {
-  const prisma = getPrismaClient()
+export async function getAuditLogs({ page = 1, limit = 50, action, resource } = {}) {
+  const p = Math.max(1, parseInt(page, 10) || 1)
+  const l = Math.min(100, Math.max(1, parseInt(limit, 10) || 50))
+  const skip = (p - 1) * l
+
+  const prisma = await prismaOrNullSafe()
   if (prisma) {
-    try {
-      const logs = await prisma.adminAuditLog.findMany({
-        take: limit,
+    const where = {}
+    if (action) where.action = action
+    if (resource) where.resource = resource
+    const [items, total] = await Promise.all([
+      prisma.adminAuditLog.findMany({
+        where,
         orderBy: { createdAt: 'desc' },
-        include: { admin: { select: { email: true, name: true, role: true } } },
-      })
-      if (logs.length > 0) {
-        return logs.map((l) => ({
-          id: l.id,
-          admin_email: l.admin?.email || 'admin@motodc.co',
-          action: l.action,
-          entity: l.entity,
-          entityId: l.entityId,
-          oldValue: l.oldValue,
-          newValue: l.newValue,
-          ipAddress: l.ipAddress,
-          createdAt: l.createdAt,
-        }))
-      }
-    } catch {}
+        skip,
+        take: l,
+      }),
+      prisma.adminAuditLog.count({ where }),
+    ])
+    return { items, total, page: p, limit: l, totalPages: Math.ceil(total / l) }
   }
 
-  return adminAuditLogs.slice(0, limit)
+  let items = [...memAuditLogs]
+  if (action) items = items.filter((e) => e.action === action)
+  if (resource) items = items.filter((e) => e.resource === resource)
+  return {
+    items: items.slice(skip, skip + l),
+    total: items.length,
+    page: p,
+    limit: l,
+    totalPages: Math.max(1, Math.ceil(items.length / l)),
+  }
+}
+
+async function prismaOrNullSafe() {
+  try {
+    return await getPrisma()
+  } catch {
+    return null
+  }
 }

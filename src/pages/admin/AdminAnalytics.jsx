@@ -85,7 +85,7 @@ export default function AdminAnalytics() {
         <form onSubmit={handleFilterSubmit} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--admin-text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Calendar size={15} color="var(--admin-gold)" /> DATE RANGE:
+              <Calendar size={15} color="var(--admin-red)" /> DATE RANGE:
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>FROM</span>
@@ -136,7 +136,7 @@ export default function AdminAnalytics() {
         <div className="admin-kpi-card">
           <div className="admin-kpi-header">
             <span>Month-to-Date Logins</span>
-            <TrendingUp size={16} color="var(--admin-gold)" />
+            <TrendingUp size={16} color="var(--admin-red)" />
           </div>
           <div className="admin-kpi-value">
             {analyticsData.monthLogins}
@@ -147,7 +147,7 @@ export default function AdminAnalytics() {
         <div className="admin-kpi-card">
           <div className="admin-kpi-header">
             <span>Date Range Total</span>
-            <BarChart3 size={16} color="var(--admin-blue)" />
+            <BarChart3 size={16} color="var(--admin-navy)" />
           </div>
           <div className="admin-kpi-value">
             {analyticsData.dailyTrend.reduce((acc, curr) => acc + (curr.logins || 0), 0)}
@@ -160,10 +160,10 @@ export default function AdminAnalytics() {
       <div className="admin-card">
         <div className="admin-card-header">
           <div className="admin-card-title">
-            <TrendingUp size={18} color="var(--admin-gold)" />
+            <TrendingUp size={18} color="var(--admin-red)" />
             Daily Login Trends (Successful vs Failed)
           </div>
-          <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-dim)' }}>
+          <span style={{ fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
             Real queries from `login_logs`
           </span>
         </div>
@@ -171,34 +171,37 @@ export default function AdminAnalytics() {
         <div style={{ height: 320, minHeight: 320, width: '100%', marginTop: '1rem' }}>
           <ResponsiveContainer width="100%" height="100%" minHeight={300}>
             <LineChart data={analyticsData.dailyTrend && analyticsData.dailyTrend.length > 0 ? analyticsData.dailyTrend : [{ date: new Date().toISOString().substring(0, 10), logins: 0, success: 0, failed: 0 }]} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickFormatter={(d) => (typeof d === 'string' && d.length >= 5 ? d.slice(5) : String(d || ''))} />
-              <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <XAxis dataKey="date" stroke="#64748B" fontSize={11} tickFormatter={(d) => (typeof d === 'string' && d.length >= 5 ? d.slice(5) : String(d || ''))} />
+              <YAxis stroke="#64748B" fontSize={11} allowDecimals={false} />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: '#0e121b',
-                  borderColor: 'rgba(255,255,255,0.15)',
+                  backgroundColor: '#FFFFFF',
+                  borderColor: '#E2E8F0',
                   borderRadius: 8,
+                  boxShadow: '0 10px 25px rgba(20, 45, 78, 0.12)',
+                  color: '#142D4E',
                   fontSize: 12,
                 }}
+                labelStyle={{ color: '#142D4E', fontWeight: 700 }}
               />
               <Legend verticalAlign="top" height={36} />
               <Line
                 type="monotone"
                 dataKey="success"
                 name="Successful Logins"
-                stroke="#00e676"
+                stroke="#142D4E"
                 strokeWidth={3}
-                dot={{ r: 4, fill: '#00e676' }}
+                dot={{ r: 4, fill: '#142D4E' }}
                 activeDot={{ r: 7 }}
               />
               <Line
                 type="monotone"
                 dataKey="failed"
                 name="Failed Attempts"
-                stroke="#e53935"
+                stroke="#D62828"
                 strokeWidth={2}
-                dot={{ r: 3, fill: '#e53935' }}
+                dot={{ r: 3, fill: '#D62828' }}
               />
             </LineChart>
           </ResponsiveContainer>
@@ -206,76 +209,84 @@ export default function AdminAnalytics() {
       </div>
 
       {/* ── 2-Column Split: Peak Hours & Revenue Velocity ── */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(450px, 1fr))', gap: '1.5rem' }}>
-        {/* Chart 2: Peak Usage Hours */}
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div className="admin-card-title">
-              <Clock size={18} color="var(--admin-gold)" />
-              Peak Usage Hours (24H Traffic Distribution)
+      <div className="admin-summary-scope">
+        <div className="admin-analytics-split-grid">
+          {/* Chart 2: Peak Usage Hours */}
+          <div className="admin-card">
+            <div className="admin-card-header">
+              <div className="admin-card-title">
+                <Clock size={18} color="var(--admin-navy)" />
+                Peak Usage Hours (24H Traffic Distribution)
+              </div>
+            </div>
+
+            <div style={{ height: 280, width: '100%' }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analyticsData.peakHours} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="label" stroke="#64748B" fontSize={9} interval={2} />
+                  <YAxis stroke="#64748B" fontSize={11} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#FFFFFF',
+                      borderColor: '#E2E8F0',
+                      borderRadius: 8,
+                      boxShadow: '0 10px 25px rgba(20, 45, 78, 0.12)',
+                      color: '#142D4E',
+                      fontSize: 12,
+                    }}
+                    labelStyle={{ color: '#142D4E', fontWeight: 700 }}
+                  />
+                  <Bar dataKey="total_logins" name="Logins" fill="#142D4E" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           </div>
 
-          <div style={{ height: 280, width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={analyticsData.peakHours} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="label" stroke="#64748b" fontSize={9} interval={2} />
-                <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#0e121b',
-                    borderColor: 'rgba(255,255,255,0.15)',
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-                <Bar dataKey="total_logins" name="Logins" fill="#c5a059" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Chart 3: Revenue Analytics */}
-        <div className="admin-card">
-          <div className="admin-card-header">
-            <div className="admin-card-title">
-              <BarChart3 size={18} color="var(--admin-blue)" />
-              Revenue Velocity (Past 14 Days)
+          {/* Chart 3: Revenue Analytics */}
+          <div className="admin-card">
+            <div className="admin-card-header">
+              <div className="admin-card-title">
+                <BarChart3 size={18} color="var(--admin-red)" />
+                Revenue Velocity (Past 14 Days)
+              </div>
             </div>
-          </div>
 
-          <div style={{ height: 280, width: '100%' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={revenueData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickFormatter={(d) => (typeof d === 'string' && d.length >= 5 ? d.slice(5) : String(d || ''))} />
-                <YAxis stroke="#64748b" fontSize={10} tickFormatter={(v) => `₹${(Number(v || 0)/1000).toFixed(0)}k`} />
-                <Tooltip
-                  formatter={(val) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Revenue']}
-                  contentStyle={{
-                    backgroundColor: '#0e121b',
-                    borderColor: 'rgba(255,255,255,0.15)',
-                    borderRadius: 8,
-                    fontSize: 12,
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="revenue"
-                  stroke="#38bdf8"
-                  strokeWidth={3}
-                  fillOpacity={1}
-                  fill="url(#colorRev)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            <div style={{ height: 280, width: '100%' }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={revenueData} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#D62828" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="#D62828" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="date" stroke="#64748B" fontSize={10} tickFormatter={(d) => (typeof d === 'string' && d.length >= 5 ? d.slice(5) : String(d || ''))} />
+                  <YAxis stroke="#64748B" fontSize={10} tickFormatter={(v) => `₹${(Number(v || 0)/1000).toFixed(0)}k`} />
+                  <Tooltip
+                    formatter={(val) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Revenue']}
+                    contentStyle={{
+                      backgroundColor: '#FFFFFF',
+                      borderColor: '#E2E8F0',
+                      borderRadius: 8,
+                      boxShadow: '0 10px 25px rgba(20, 45, 78, 0.12)',
+                      color: '#142D4E',
+                      fontSize: 12,
+                    }}
+                    labelStyle={{ color: '#142D4E', fontWeight: 700 }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="revenue"
+                    stroke="#D62828"
+                    strokeWidth={2.5}
+                    fillOpacity={1}
+                    fill="url(#colorRev)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
       </div>

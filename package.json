@@ -4,16 +4,29 @@
     "version": "0.0.0",
     "type": "module",
     "scripts": {
-        "dev": "vite",
-        "build": "vite build",
+        "install:all": "npm install && npm --prefix backend install",
+        "dev": "node scripts/dev.mjs",
+        "dev:frontend": "vite",
+        "dev:backend": "npm --prefix backend run dev",
+        "server": "npm --prefix backend run dev",
+        "start:backend": "npm --prefix backend start",
+        "build": "vite build --mode combined",
+        "build:combined": "vite build --mode combined",
+        "build:split": "vite build",
+        "start": "npm --prefix backend start",
+        "start:combined": "npm run build && npm --prefix backend start",
+        "test": "npm --prefix backend test",
         "lint": "oxlint",
         "preview": "vite preview"
     },
     "dependencies": {
+        "axios": "^1.7.9",
         "lucide-react": "^0.468.0",
         "react": "^19.2.8",
         "react-dom": "^19.2.8",
-        "react-router-dom": "^7.18.4"
+        "react-router-dom": "^7.18.4",
+        "recharts": "^2.15.0",
+        "socket.io-client": "^4.8.1"
     },
     "devDependencies": {
         "@types/react": "^19.2.18",

@@ -139,15 +139,9 @@ export async function initiateAdminLogin({ email, password, ipAddress, userAgent
     attempts: 0,
   })
 
-  console.log(`\n======================================================`)
-  console.log(`🔑 [MOTO DC ADMIN 2FA OTP] for ${admin.email}: ${rawOtp}`)
-  console.log(`Expires in ${env.OTP_EXPIRY_MINUTES} minutes.`)
-  console.log(`======================================================\n`)
-
   return {
     email: admin.email,
     expiresIn: env.OTP_EXPIRY_MINUTES * 60,
-    devOtp: process.env.NODE_ENV === 'development' ? rawOtp : undefined,
   }
 }
 

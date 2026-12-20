@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react'
-import { adminLogin, saveAdminSession } from '../../lib/adminApi.js'
+import { adminLogin } from '../../lib/adminApi.js'
 import './admin-auth.css'
 
 export default function AdminLoginPage() {
@@ -30,7 +30,11 @@ export default function AdminLoginPage() {
 
       navigate('/admin/verify-otp')
     } catch (err) {
-      setError(err.message || 'Invalid admin credentials. Please try again.')
+      if (err.message === 'Failed to fetch' || err.name === 'TypeError' || err.message?.includes('NetworkError') || err.message?.includes('fetch')) {
+        setError('The Moto DC server is unavailable. Please try again shortly.')
+      } else {
+        setError(err.message || 'Invalid admin credentials. Please try again.')
+      }
     } finally {
       setLoading(false)
     }
@@ -130,6 +134,16 @@ export default function AdminLoginPage() {
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-6px', marginBottom: '14px' }}>
+              <button
+                type="button"
+                onClick={() => alert('For security protocol adherence, admin credentials can only be reset by the Super Administrator or via direct server console verification. Please contact security@motodc.co.')}
+                style={{ background: 'none', border: 'none', color: 'var(--admin-gold)', fontSize: '0.75rem', cursor: 'pointer', textDecoration: 'underline' }}
+              >
+                Forgot password?
+              </button>
             </div>
 
             {/* Submit */}

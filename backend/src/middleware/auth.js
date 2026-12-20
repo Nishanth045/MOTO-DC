@@ -10,6 +10,7 @@ export function requireAuth(request, response, next) {
         const payload = jwt.verify(authorization.slice(7), env.JWT_ACCESS_SECRET)
         if (!payload || typeof payload.sub !== 'string' || !payload.sub) throw new Error('Invalid subject')
         request.auth = Object.freeze({ userId: payload.sub, role: payload.role, email: payload.email })
+        request.user = request.auth
         request.userId = request.auth.userId
         request.userRole = request.auth.role
         request.userEmail = request.auth.email
@@ -19,16 +20,24 @@ export function requireAuth(request, response, next) {
     }
 }
 
-export function requireRole(role) {
+export function requireRole(allowedRoles) {
+    const roles = Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles]
     return (request, response, next) => {
         requireAuth(request, response, () => {
-            if (request.auth.role !== role) {
-                return response.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'You do not have permission to access this resource' } })
+            if (!roles.includes(request.auth?.role)) {
+                return response.status(403).json({
+                    success: false,
+                    error: {
+                        code: 'FORBIDDEN',
+                        message: 'Access denied: Administrative privileges required',
+                    },
+                })
             }
             next()
         })
     }
 }
 
-export const requireAdmin = requireRole('ADMIN')
-export const requireCustomer = requireRole('CUSTOMER')
+export const requireAdmin = requireRole(['ADMIN', 'SUPER_ADMIN'])
+export const requireCustomer = requireRole(['CUSTOMER', 'USER', 'ADMIN', 'SUPER_ADMIN'])
+

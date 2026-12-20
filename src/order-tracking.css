@@ -470,8 +470,92 @@
 /* History Cards */
 .history-cards-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 1.4rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 1.25rem;
+}
+
+.order-header-date {
+  text-align: right;
+}
+
+.invoice-document-frame {
+  border: 2px solid #0f172a;
+  padding: 2rem;
+  border-radius: 4px;
+}
+
+.invoice-doc-header {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.5rem;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.invoice-doc-meta {
+  text-align: right;
+}
+
+.invoice-parties-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2rem;
+  margin-bottom: 1.5rem;
+  font-size: 0.85rem;
+}
+
+.invoice-party-right {
+  text-align: right;
+}
+
+.invoice-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .order-tracking-page {
+    padding: 1.5rem 0.9rem 4rem;
+  }
+  .tracking-search-form {
+    flex-direction: column;
+  }
+  .tracking-search-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .order-detail-header {
+    padding: 1.1rem;
+  }
+  .order-header-date {
+    text-align: left;
+  }
+  .order-detail-grid {
+    padding: 1rem;
+    gap: 1.25rem;
+  }
+  .invoice-actions {
+    flex-direction: column;
+  }
+  .invoice-print-modal-backdrop {
+    padding: 0.5rem;
+  }
+  .invoice-print-sheet {
+    padding: 1rem;
+  }
+  .invoice-document-frame {
+    padding: 1rem;
+  }
+  .invoice-doc-meta,
+  .invoice-party-right {
+    text-align: left;
+  }
+  .invoice-parties-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
 }
 
 .history-card {

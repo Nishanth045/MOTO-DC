@@ -1,147 +1,137 @@
-import crypto from 'crypto'
-import { env } from '../config/env.js'
+import crypto from 'node:crypto'
+import { env } from '../config/environment.js'
 
-/**
- * Payment Service Abstraction
- * Supports Razorpay, Cashfree, and Cash on Delivery (COD)
- */
-
-class PaymentService {
-  // Step 1: Create gateway order
-  async createPayment({ orderId, amount, currency = 'INR', method = 'UPI', customerInfo }) {
-    switch (method.toUpperCase()) {
-      case 'COD':
-        return {
-          provider: 'COD',
-          providerOrderId: `cod_${orderId}`,
-          amount,
-          currency,
-          status: 'PENDING',
-          instructions: 'Pay in cash upon doorstep delivery',
-        }
-
-      case 'RAZORPAY': {
-        const keyId = process.env.RAZORPAY_KEY_ID
-        const keySecret = process.env.RAZORPAY_KEY_SECRET
-
-        if (keyId && keySecret) {
-          // Real Razorpay Order Creation via HTTP Basic Auth
-          const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
-          const res = await fetch('https://api.razorpay.com/v1/orders', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Basic ${auth}`,
-            },
-            body: JSON.stringify({
-              amount: amount * 100, // paise
-              currency,
-              receipt: orderId,
-              notes: { orderId },
-            }),
-          })
-          const data = await res.json()
-          if (!res.ok) throw new Error(data.error?.description || 'Razorpay order creation failed')
-          return {
-            provider: 'RAZORPAY',
-            providerOrderId: data.id,
-            keyId,
-            amount,
-            currency,
-            status: 'PENDING',
-          }
-        }
-
-        // Development fallback with clear simulation signature
-        return {
-          provider: 'RAZORPAY',
-          providerOrderId: `rzp_order_${crypto.randomBytes(8).toString('hex')}`,
-          amount,
-          currency,
-          status: 'PENDING',
-          isSimulated: true,
-        }
-      }
-
-      case 'CASHFREE': {
-        const appId = process.env.CASHFREE_APP_ID
-        const secretKey = process.env.CASHFREE_SECRET_KEY
-
-        if (appId && secretKey) {
-          const res = await fetch('https://api.cashfree.com/pg/orders', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-client-id': appId,
-              'x-client-secret': secretKey,
-              'x-api-version': '2022-09-01',
-            },
-            body: JSON.stringify({
-              order_id: orderId,
-              order_amount: amount,
-              order_currency: currency,
-              customer_details: {
-                customer_id: customerInfo?.userId || 'guest',
-                customer_email: customerInfo?.email || 'guest@motodc.co',
-                customer_phone: customerInfo?.phone || '9999999999',
-              },
-            }),
-          })
-          const data = await res.json()
-          if (!res.ok) throw new Error(data.message || 'Cashfree order creation failed')
-          return {
-            provider: 'CASHFREE',
-            providerOrderId: data.order_id,
-            paymentSessionId: data.payment_session_id,
-            status: 'PENDING',
-          }
-        }
-
-        return {
-          provider: 'CASHFREE',
-          providerOrderId: `cf_order_${crypto.randomBytes(8).toString('hex')}`,
-          amount,
-          currency,
-          status: 'PENDING',
-          isSimulated: true,
-        }
-      }
-
-      default:
-        // UPI / Net Banking fallback
-        return {
-          provider: method.toUpperCase(),
-          providerOrderId: `pay_${crypto.randomBytes(8).toString('hex')}`,
-          amount,
-          currency,
-          status: 'PENDING',
-        }
-    }
-  }
-
-  // Step 2: Cryptographic Signature Verification
-  verifySignature({ provider, providerOrderId, providerPaymentId, signature }) {
-    if (provider === 'COD') return true
-
-    if (provider === 'RAZORPAY') {
-      const keySecret = process.env.RAZORPAY_KEY_SECRET
-      if (!keySecret) {
-        // In dev without live keys, verify non-empty parameters
-        return Boolean(providerOrderId && providerPaymentId)
-      }
-      const generated = crypto
-        .createHmac('sha256', keySecret)
-        .update(`${providerOrderId}|${providerPaymentId}`)
-        .digest('hex')
-      return generated === signature
-    }
-
-    if (provider === 'CASHFREE') {
-      return Boolean(providerOrderId && signature)
-    }
-
-    return true
+export function getRazorpayConfig() {
+  const keyId = String(env.RAZORPAY_KEY_ID || '').trim()
+  const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim()
+  const webhookSecret = String(env.RAZORPAY_WEBHOOK_SECRET || '').trim()
+  const enabled = Boolean(keyId && keySecret)
+  return {
+    razorpayEnabled: enabled,
+    keyId: enabled ? keyId : null,
+    mode: keyId.startsWith('rzp_test_') ? 'test' : keyId ? 'live' : 'unconfigured',
+    webhookConfigured: Boolean(webhookSecret),
+    codEnabled: true,
   }
 }
 
-export const paymentService = new PaymentService()
+export async function createRazorpayOrder({ orderId, orderNumber, amount, currency = 'INR' }) {
+  const keyId = String(env.RAZORPAY_KEY_ID || '').trim()
+  const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim()
+
+  if (!keyId || !keySecret) {
+    const err = new Error('Razorpay keys (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured on the server')
+    err.statusCode = 503
+    err.code = 'PAYMENT_GATEWAY_NOT_CONFIGURED'
+    throw err
+  }
+
+  const amountPaise = Math.round(Number(amount) * 100)
+  if (!Number.isFinite(amountPaise) || amountPaise <= 0) {
+    const err = new Error('Invalid order payment amount')
+    err.statusCode = 400
+    err.code = 'INVALID_AMOUNT'
+    throw err
+  }
+
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
+  const res = await fetch('https://api.razorpay.com/v1/orders', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Basic ${auth}`,
+    },
+    body: JSON.stringify({
+      amount: amountPaise,
+      currency,
+      receipt: orderNumber || orderId,
+      notes: { orderId, orderNumber: orderNumber || '' },
+    }),
+  })
+
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const err = new Error(data?.error?.description || 'Failed to create Razorpay order')
+    err.statusCode = 502
+    err.code = 'RAZORPAY_ORDER_FAILED'
+    throw err
+  }
+
+  return {
+    provider: 'RAZORPAY',
+    providerOrderId: data.id,
+    keyId,
+    amount: data.amount,
+    amountInr: amount,
+    currency: data.currency || currency,
+  }
+}
+
+export function verifyRazorpayPaymentSignature({ razorpay_order_id, razorpay_payment_id, razorpay_signature }) {
+  const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim()
+  if (!keySecret || !razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+    return false
+  }
+  const body = `${razorpay_order_id}|${razorpay_payment_id}`
+  const expected = crypto.createHmac('sha256', keySecret).update(body).digest('hex')
+  const expectedBuf = Buffer.from(expected, 'utf8')
+  const actualBuf = Buffer.from(String(razorpay_signature), 'utf8')
+  return expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf)
+}
+
+export function verifyRazorpayWebhookSignature(rawBodyBuffer, signatureHeader) {
+  const webhookSecret = String(env.RAZORPAY_WEBHOOK_SECRET || '').trim()
+  if (!webhookSecret || !signatureHeader || !rawBodyBuffer) {
+    return false
+  }
+  const expected = crypto.createHmac('sha256', webhookSecret).update(rawBodyBuffer).digest('hex')
+  const expectedBuf = Buffer.from(expected, 'utf8')
+  const actualBuf = Buffer.from(String(signatureHeader), 'utf8')
+  return expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf)
+}
+
+export async function refundRazorpayPayment({ paymentId, amountPaise = null, reason = '' }) {
+  const keyId = String(env.RAZORPAY_KEY_ID || '').trim()
+  const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim()
+
+  if (!keyId || !keySecret) {
+    const err = new Error('Razorpay keys (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured on the server for gateway refunds')
+    err.statusCode = 503
+    err.code = 'PAYMENT_GATEWAY_NOT_CONFIGURED'
+    throw err
+  }
+  if (!paymentId) {
+    const err = new Error('Missing Razorpay payment ID for refund')
+    err.statusCode = 400
+    err.code = 'MISSING_PAYMENT_ID'
+    throw err
+  }
+
+  const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
+  const body = {}
+  if (amountPaise && Number(amountPaise) > 0) body.amount = Math.round(Number(amountPaise))
+  if (reason) body.notes = { reason: String(reason).slice(0, 200) }
+
+  const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Basic ${auth}`,
+    },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    const err = new Error(data?.error?.description || 'Razorpay refund request failed')
+    err.statusCode = 502
+    err.code = 'RAZORPAY_REFUND_FAILED'
+    throw err
+  }
+
+  return {
+    refundId: data.id,
+    paymentId,
+    amount: data.amount,
+    status: data.status || 'processed',
+  }
+}

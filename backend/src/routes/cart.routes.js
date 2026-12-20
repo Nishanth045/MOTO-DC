@@ -1,43 +1,96 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { carts } from '../data/store.js'
-import { calculateCart, findProduct, getCart } from '../services/cart.service.js'
+import {
+    clearUserCart,
+    getUserCartSummary,
+    removeUserCartItem,
+    setUserCartItem,
+} from '../services/cart.service.js'
 
 const router = Router()
-const itemSchema = z.object({ productId: z.string(), quantity: z.number().int().min(1).max(20) })
+const itemSchema = z.object({
+    productId: z.string().min(1),
+    quantity: z.number().int().min(1).max(20),
+    variantId: z.string().min(1).optional().nullable(),
+})
 
-function getUserId(request) { return request.auth.userId }
+function getUserId(request) {
+    return request.auth.userId
+}
 
-router.get('/', (request, response) => response.json({ success: true, data: calculateCart(getUserId(request)) }))
+router.get('/', async (request, response, next) => {
+    try {
+        const cart = await getUserCartSummary(getUserId(request))
+        response.json({ success: true, data: cart })
+    } catch (error) {
+        next(error)
+    }
+})
 
-router.post('/items', (request, response) => {
+router.post('/items', async (request, response, next) => {
     const parsed = itemSchema.safeParse(request.body)
-    if (!parsed.success) return response.status(400).json({ success: false, error: { code: 'INVALID_REQUEST', message: parsed.error.issues[0].message } })
-    const product = findProduct(parsed.data.productId)
-    if (!product) return response.status(404).json({ success: false, error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } })
-    if (parsed.data.quantity > product.stock) return response.status(409).json({ success: false, error: { code: 'INSUFFICIENT_STOCK', message: 'Requested quantity is unavailable' } })
-    getCart(getUserId(request)).set(product.id, parsed.data.quantity)
-    response.status(201).json({ success: true, data: calculateCart(getUserId(request)) })
+    if (!parsed.success) {
+        return response.status(400).json({ success: false, error: { code: 'INVALID_REQUEST', message: parsed.error.issues[0].message } })
+    }
+    try {
+        const cart = await setUserCartItem(
+            getUserId(request),
+            parsed.data.productId,
+            parsed.data.quantity,
+            parsed.data.variantId ?? null
+        )
+        response.status(201).json({ success: true, data: cart })
+    } catch (error) {
+        if (error.statusCode) {
+            return response.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } })
+        }
+        next(error)
+    }
 })
 
-router.patch('/items/:productId', (request, response) => {
-    const parsed = z.object({ quantity: z.number().int().min(1).max(20) }).safeParse(request.body)
-    const product = findProduct(request.params.productId)
-    if (!parsed.success) return response.status(400).json({ success: false, error: { code: 'INVALID_REQUEST', message: 'Quantity must be a positive integer' } })
-    if (!product) return response.status(404).json({ success: false, error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' } })
-    if (parsed.data.quantity > product.stock) return response.status(409).json({ success: false, error: { code: 'INSUFFICIENT_STOCK', message: 'Requested quantity is unavailable' } })
-    getCart(getUserId(request)).set(product.id, parsed.data.quantity)
-    response.json({ success: true, data: calculateCart(getUserId(request)) })
+router.patch('/items/:productId', async (request, response, next) => {
+    const parsed = z.object({
+        quantity: z.number().int().min(1).max(20),
+        variantId: z.string().min(1).optional().nullable(),
+    }).safeParse(request.body)
+    if (!parsed.success) {
+        return response.status(400).json({ success: false, error: { code: 'INVALID_REQUEST', message: 'Quantity must be a positive integer' } })
+    }
+    try {
+        const cart = await setUserCartItem(
+            getUserId(request),
+            request.params.productId,
+            parsed.data.quantity,
+            parsed.data.variantId ?? null
+        )
+        response.json({ success: true, data: cart })
+    } catch (error) {
+        if (error.statusCode) {
+            return response.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } })
+        }
+        next(error)
+    }
 })
 
-router.delete('/items/:productId', (request, response) => {
-    getCart(getUserId(request)).delete(request.params.productId)
-    response.json({ success: true, data: calculateCart(getUserId(request)) })
+router.delete('/items/:productId', async (request, response, next) => {
+    try {
+        const variantId = typeof request.query?.variantId === 'string' && request.query.variantId !== ''
+            ? request.query.variantId
+            : null
+        const cart = await removeUserCartItem(getUserId(request), request.params.productId, variantId)
+        response.json({ success: true, data: cart })
+    } catch (error) {
+        next(error)
+    }
 })
 
-router.delete('/', (request, response) => {
-    carts.delete(getUserId(request))
-    response.json({ success: true, data: calculateCart(getUserId(request)) })
+router.delete('/', async (request, response, next) => {
+    try {
+        const cart = await clearUserCart(getUserId(request))
+        response.json({ success: true, data: cart })
+    } catch (error) {
+        next(error)
+    }
 })
 
 export default router
