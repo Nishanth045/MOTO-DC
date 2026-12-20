@@ -81,7 +81,8 @@ export default function AdminSettings() {
       if (Array.isArray(bannersRes?.slides) && bannersRes.slides.length > 0) {
         setHeroSlides(bannersRes.slides)
       }
-      setPaymentMethods(Array.isArray(methodsRes?.items) ? methodsRes.items : Array.isArray(methodsRes) ? methodsRes : [])
+      const methods = Array.isArray(methodsRes?.items) ? methodsRes.items : Array.isArray(methodsRes) ? methodsRes : []
+      setPaymentMethods(methods.filter((method) => method.type === 'COD'))
       setCoupons(Array.isArray(couponsRes?.items) ? couponsRes.items : Array.isArray(couponsRes) ? couponsRes : [])
       setReviews(Array.isArray(reviewsRes?.items) ? reviewsRes.items : Array.isArray(reviewsRes) ? reviewsRes : [])
       setHealthData(healthRes)
@@ -307,9 +308,9 @@ export default function AdminSettings() {
             <CreditCard size={18} color="var(--admin-red)" />
           </div>
           <div className="admin-kpi-value">
-            {paymentMethods.filter((m) => m.enabled).length} / {paymentMethods.length || 2}
+            {paymentMethods.filter((m) => m.enabled).length} / {paymentMethods.length || 1}
           </div>
-          <div className="admin-kpi-subtitle">Razorpay (Test Mode) &amp; COD</div>
+          <div className="admin-kpi-subtitle">{paymentMethods.filter((m) => m.enabled).map((m) => m.name).join(', ') || 'No active methods'}</div>
         </div>
       </div>
 
