@@ -48,6 +48,7 @@ const registrationSchema = z.object({
     name: z.string().trim().min(1, 'Name is required').max(80, 'Name must be 80 characters or fewer'),
     email: emailSchema,
     password: passwordSchema,
+    code: z.string().regex(/^\d{6}$/, 'Verification code must be six digits').optional(),
 })
 const loginSchema = z.object({ email: emailSchema, password: passwordSchema })
 const resetRequestSchema = z.object({ email: emailSchema })
@@ -106,6 +107,9 @@ router.post('/register', async (request, response) => {
     if (!parsed.success) return invalidRequest(response, parsed.error.issues[0].message)
     try {
         const data = await register(parsed.data)
+        if (data.verificationRequired) {
+            return response.status(202).json({ success: true, data, message: 'Check your email for the verification code.' })
+        }
         response.status(201).json({ success: true, data, message: 'Account created successfully' })
     } catch (error) {
         response.status(error.statusCode || 500).json({
@@ -163,6 +167,7 @@ router.post('/reset-password', async (request, response) => {
 router.get('/me', requireAuth, async (request, response, next) => {
     try {
         const profile = await getAuthenticatedProfile(request.auth.userId)
+        if (profile) profile.role = request.auth.role
         if (!profile) {
             return response.status(404).json({ success: false, error: { code: 'PROFILE_NOT_FOUND', message: 'User not found' } })
         }

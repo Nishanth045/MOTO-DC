@@ -164,10 +164,16 @@ router.post('/upload', express.json({ limit: '6mb' }), async (request, response,
         const isBanner = parsed.data.scope === 'hero-banner'
         const targetDir = isBanner ? BANNER_UPLOADS_DIR : PRODUCT_UPLOADS_DIR
         const prefix = isBanner ? 'banner' : 'prod'
-        fs.mkdirSync(targetDir, { recursive: true })
         const fileName = `${prefix}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`
-        fs.writeFileSync(path.join(targetDir, fileName), buf)
         const url = `/uploads/${isBanner ? 'banners' : 'products'}/${fileName}`
+        const prisma = await getPrisma()
+        if (prisma) {
+            const contentType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
+            await prisma.storeImage.create({ data: { url, contentType, data: buf } })
+        } else {
+            fs.mkdirSync(targetDir, { recursive: true })
+            fs.writeFileSync(path.join(targetDir, fileName), buf)
+        }
 
         await recordAuditLog({
             actorId: request.auth.userId,
@@ -1051,7 +1057,9 @@ router.put('/hero-banners/:slideId', async (request, response, next) => {
             }
             if (isLocalBanner) {
                 const diskPath = resolveSafeUploadDiskPath(candidate)
-                if (!diskPath || !fs.existsSync(diskPath)) {
+                const prisma = await getPrisma()
+                const stored = prisma && await prisma.storeImage.findUnique({ where: { url: candidate }, select: { url: true } })
+                if (!stored && (!diskPath || !fs.existsSync(diskPath))) {
                     return response.status(400).json({
                         success: false,
                         error: { code: 'UPLOAD_FILE_MISSING', message: 'Uploaded banner image file could not be found' },

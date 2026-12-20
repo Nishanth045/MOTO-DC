@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import crypto from 'node:crypto'
 import { z } from 'zod'
+import { isCodEnabled } from '../services/checkout.js'
 import { requireCustomer } from '../middleware/auth.js'
 import { getPrisma } from '../data/prisma.js'
 import { dbCreatePayment, dbFindOrder, dbUpdateOrderStatus } from '../services/db.service.js'
@@ -25,8 +26,10 @@ const verifySchema = z.object({
 })
 
 // Public non-secret payment capabilities endpoint (publishable keyId only)
-router.get('/config', (_request, response) => {
-  response.json({ success: true, data: getRazorpayConfig() })
+router.get('/config', async (_request, response, next) => {
+  try {
+    response.json({ success: true, data: { ...getRazorpayConfig(), codEnabled: await isCodEnabled() } })
+  } catch (error) { next(error) }
 })
 
 // Create Razorpay order for an existing PAYMENT_PENDING customer order
