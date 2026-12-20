@@ -430,3 +430,10 @@ model StoreSetting {
   value     Json
   updatedAt DateTime @updatedAt
 }
+
+model StoreImage {
+  url         String   @id
+  contentType String
+  data        Bytes
+  createdAt   DateTime @default(now())
+}
