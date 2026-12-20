@@ -34,8 +34,38 @@ const baseUrl = `http://localhost:${server.address().port}`
 const request = (path, options = {}) => fetch(`${baseUrl}${path}`, { ...options, headers: { 'content-type': 'application/json', ...options.headers } })
 const tokenHash = (token) => crypto.createHash('sha256').update(token).digest('hex')
 
+async function signup(options) {
+    const payload = JSON.parse(options.body)
+    const response = await request('/api/v1/auth/register', options)
+    if (response.status !== 202) return response
+    const result = await response.json()
+    assert.equal(result.data.verificationRequired, true)
+    assert.equal(result.data.accessToken, undefined)
+    const code = getCapturedTestOtp(`signup:${payload.email.trim().toLowerCase()}`)
+    assert.match(code, /^\d{6}$/)
+    return request('/api/v1/auth/register', { ...options, body: JSON.stringify({ ...payload, code }) })
+}
+
+async function verifiedAdminHeaders() {
+    const email = 'store-admin@example.com'
+    const password = crypto.randomBytes(24).toString('hex')
+    const original = { ADMIN_EMAIL: env.ADMIN_EMAIL, ADMIN_PASSWORD_HASH: env.ADMIN_PASSWORD_HASH }
+    try {
+        env.ADMIN_EMAIL = email
+        env.ADMIN_PASSWORD_HASH = await hashPassword(password)
+        const start = await request('/api/admin/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+        assert.equal(start.status, 200)
+        const otp = getCapturedTestOtp(`admin:${email}`)
+        const verified = await request('/api/admin/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, otp }) })
+        assert.equal(verified.status, 200)
+        return { authorization: `Bearer ${(await verified.json()).data.accessToken}` }
+    } finally {
+        Object.assign(env, original)
+    }
+}
+
 async function customerSession(email) {
-    const response = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Test Customer', email, password: 'SecurePass1' }) })
+    const response = await signup({ method: 'POST', body: JSON.stringify({ name: 'Test Customer', email, password: 'SecurePass1' }) })
     return (await response.json()).data
 }
 
@@ -78,7 +108,7 @@ test('email OTP verifies an email and creates a session', async () => {
 })
 
 test('registration creates a customer and never exposes passwordHash', async () => {
-    const response = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: '  Arun Rider  ', email: '  Register-Test@Example.com ', password: 'SecurePass1' }) })
+    const response = await signup({ method: 'POST', body: JSON.stringify({ name: '  Arun Rider  ', email: '  Register-Test@Example.com ', password: 'SecurePass1' }) })
     const payload = await response.json()
     assert.equal(response.status, 201)
     assert.equal(payload.data.user.name, 'Arun Rider')
@@ -90,28 +120,28 @@ test('registration creates a customer and never exposes passwordHash', async () 
 })
 
 test('registration rejects duplicate emails case-insensitively', async () => {
-    const first = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Duplicate One', email: 'duplicate-test@example.com', password: 'SecurePass1' }) })
+    const first = await signup({ method: 'POST', body: JSON.stringify({ name: 'Duplicate One', email: 'duplicate-test@example.com', password: 'SecurePass1' }) })
     assert.equal(first.status, 201)
-    const duplicate = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Duplicate Two', email: ' DUPLICATE-TEST@example.com ', password: 'SecurePass1' }) })
+    const duplicate = await signup({ method: 'POST', body: JSON.stringify({ name: 'Duplicate Two', email: ' DUPLICATE-TEST@example.com ', password: 'SecurePass1' }) })
     assert.equal(duplicate.status, 409)
     assert.equal((await duplicate.json()).error.code, 'ACCOUNT_EXISTS')
 })
 
 test('registration rejects invalid email, invalid password, missing fields, and admin role injection', async () => {
-    const invalidEmail = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Rider', email: 'not-an-email', password: 'SecurePass1' }) })
+    const invalidEmail = await signup({ method: 'POST', body: JSON.stringify({ name: 'Rider', email: 'not-an-email', password: 'SecurePass1' }) })
     assert.equal(invalidEmail.status, 400)
-    const invalidPassword = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Rider', email: 'invalid-password@example.com', password: 'weakpass' }) })
+    const invalidPassword = await signup({ method: 'POST', body: JSON.stringify({ name: 'Rider', email: 'invalid-password@example.com', password: 'weakpass' }) })
     assert.equal(invalidPassword.status, 400)
-    const missingName = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ email: 'missing-name@example.com', password: 'SecurePass1' }) })
+    const missingName = await signup({ method: 'POST', body: JSON.stringify({ email: 'missing-name@example.com', password: 'SecurePass1' }) })
     assert.equal(missingName.status, 400)
-    const injectedRole = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Attempted Admin', email: 'attempted-admin@example.com', password: 'SecurePass1', role: 'ADMIN' }) })
+    const injectedRole = await signup({ method: 'POST', body: JSON.stringify({ name: 'Attempted Admin', email: 'attempted-admin@example.com', password: 'SecurePass1', role: 'ADMIN' }) })
     const injectedPayload = await injectedRole.json()
     assert.equal(injectedRole.status, 201)
     assert.equal(injectedPayload.data.user.role, 'CUSTOMER')
 })
 
 test('customer login accepts correct credentials and returns a safe customer session', async () => {
-    const register = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Login Customer', email: 'login-customer@example.com', password: 'SecurePass1' }) })
+    const register = await signup({ method: 'POST', body: JSON.stringify({ name: 'Login Customer', email: 'login-customer@example.com', password: 'SecurePass1' }) })
     assert.equal(register.status, 201)
     const response = await request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email: ' LOGIN-CUSTOMER@example.com ', password: 'SecurePass1' }) })
     const payload = await response.json()
@@ -122,19 +152,19 @@ test('customer login accepts correct credentials and returns a safe customer ses
     assert.ok(payload.data.refreshToken)
 })
 
-test('admin login returns the admin role for a server-provisioned admin', async () => {
-    const register = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Provisioned Admin', email: 'provisioned-admin@example.com', password: 'SecurePass1' }) })
+test('storefront password login keeps a provisioned admin in customer mode', async () => {
+    const register = await signup({ method: 'POST', body: JSON.stringify({ name: 'Provisioned Admin', email: 'provisioned-admin@example.com', password: 'SecurePass1' }) })
     assert.equal(register.status, 201)
     users.get('email:provisioned-admin@example.com').role = 'ADMIN'
     const response = await request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email: 'provisioned-admin@example.com', password: 'SecurePass1' }) })
     const payload = await response.json()
     assert.equal(response.status, 200)
-    assert.equal(payload.data.user.role, 'ADMIN')
+    assert.equal(payload.data.user.role, 'CUSTOMER')
     assert.equal('passwordHash' in payload.data.user, false)
 })
 
 test('login rejects incorrect passwords, nonexistent accounts, and invalid input safely', async () => {
-    const register = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Login Failure', email: 'login-failure@example.com', password: 'SecurePass1' }) })
+    const register = await signup({ method: 'POST', body: JSON.stringify({ name: 'Login Failure', email: 'login-failure@example.com', password: 'SecurePass1' }) })
     assert.equal(register.status, 201)
     const wrongPassword = await request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email: 'login-failure@example.com', password: 'WrongPass1' }) })
     const wrongPayload = await wrongPassword.json()
@@ -150,7 +180,7 @@ test('login rejects incorrect passwords, nonexistent accounts, and invalid input
 })
 
 test('refresh rotates tokens and rejects reuse of the previous token', async () => {
-    const register = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Refresh Rider', email: 'refresh-rider@example.com', password: 'SecurePass1' }) })
+    const register = await signup({ method: 'POST', body: JSON.stringify({ name: 'Refresh Rider', email: 'refresh-rider@example.com', password: 'SecurePass1' }) })
     const session = (await register.json()).data
     const response = await request('/api/v1/auth/refresh', { method: 'POST', body: JSON.stringify({ refreshToken: session.refreshToken }) })
     const rotated = (await response.json()).data
@@ -162,7 +192,7 @@ test('refresh rotates tokens and rejects reuse of the previous token', async () 
 })
 
 test('logout revokes a refresh token and logout-all revokes every user session', async () => {
-    const register = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Logout Rider', email: 'logout-rider@example.com', password: 'SecurePass1' }) })
+    const register = await signup({ method: 'POST', body: JSON.stringify({ name: 'Logout Rider', email: 'logout-rider@example.com', password: 'SecurePass1' }) })
     const session = (await register.json()).data
     const logout = await request('/api/v1/auth/logout', { method: 'POST', body: JSON.stringify({ refreshToken: session.refreshToken }) })
     assert.equal(logout.status, 200)
@@ -178,7 +208,7 @@ test('logout revokes a refresh token and logout-all revokes every user session',
 })
 
 test('expired refresh tokens are rejected', async () => {
-    const register = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Expired Rider', email: 'expired-rider@example.com', password: 'SecurePass1' }) })
+    const register = await signup({ method: 'POST', body: JSON.stringify({ name: 'Expired Rider', email: 'expired-rider@example.com', password: 'SecurePass1' }) })
     const session = (await register.json()).data
     refreshTokens.get(tokenHash(session.refreshToken)).expiresAt = Date.now() - 1
     const response = await request('/api/v1/auth/refresh', { method: 'POST', body: JSON.stringify({ refreshToken: session.refreshToken }) })
@@ -207,18 +237,12 @@ test('role authorization protects customer and admin APIs', async () => {
     const customerAdminApi = await request('/api/v1/admin/dashboard', { headers: customerHeaders })
     assert.equal(customerAdminApi.status, 403)
 
-    const admin = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Role Admin', email: 'role-admin@example.com', password: 'SecurePass1' }) })
-    assert.equal(admin.status, 201)
-    const adminSession = (await admin.json()).data
-    users.get('email:role-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email: 'role-admin@example.com', password: 'SecurePass1' }) })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
     const adminApi = await request('/api/v1/admin/dashboard', { headers: adminHeaders })
     assert.equal(adminApi.status, 200)
 
     const modifiedClientRole = await request('/api/v1/admin/dashboard', { headers: { ...customerHeaders, 'x-user-role': 'ADMIN' } })
     assert.equal(modifiedClientRole.status, 403)
-    assert.ok(adminSession.accessToken)
 })
 
 test('customers cannot access another customer data', async () => {
@@ -448,10 +472,7 @@ test('admin product deletion is soft and does not remove historical order data',
     const headers = { authorization: `Bearer ${session.accessToken}` }
     await request('/api/v1/cart/items', { method: 'POST', headers, body: JSON.stringify({ productId: 'prod-front-brake-pads', quantity: 1 }) })
     const order = (await (await request('/api/v1/orders', { method: 'POST', headers })).json()).data
-    const adminRegistration = await request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify({ name: 'Soft Delete Admin', email: 'soft-delete-admin@example.com', password: 'SecurePass1' }) })
-    users.get('email:soft-delete-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ email: 'soft-delete-admin@example.com', password: 'SecurePass1' }) })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
     const deletion = await request('/api/v1/admin/products/prod-front-brake-pads', { method: 'DELETE', headers: adminHeaders })
     assert.equal(deletion.status, 200)
     assert.equal((await deletion.json()).data.isDeleted, true)
@@ -641,7 +662,7 @@ test('bikes and categories endpoints return catalog metadata cleanly', async () 
 
 test('password recovery requests OTP and resets customer password securely', async () => {
     const email = 'reset-rider@example.com'
-    await request('/api/v1/auth/register', {
+    await signup({
         method: 'POST',
         body: JSON.stringify({ name: 'Reset Rider', email, password: 'InitialPass1' }),
     })
@@ -809,18 +830,7 @@ test('Razorpay payment signature verification and webhook HMAC validation reject
 })
 
 test('admin fitment and category routes persist via authenticated admin token', async () => {
-    const reg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Catalog Admin', email: 'cat-admin@example.com', password: 'SecurePass1' }),
-    })
-    const regData = (await reg.json()).data
-    users.get('email:cat-admin@example.com').role = 'ADMIN'
-    const login = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'cat-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminToken = (await login.json()).data.accessToken
-    const headers = { authorization: `Bearer ${adminToken}` }
+    const headers = await verifiedAdminHeaders()
 
     const fitCreate = await request('/api/v1/admin/fitment', {
         method: 'POST',
@@ -846,7 +856,6 @@ test('admin fitment and category routes persist via authenticated admin token', 
         headers,
     })
     assert.equal(fitDel.status, 200)
-    assert.ok(regData.user.id)
 })
 
 test('resolveApiOrigin prevents double /api/v1/api/v1 URLs in proxy and explicit modes', () => {
@@ -981,17 +990,7 @@ test('checkout calculates server totals, supports cancellation stock recovery, i
 })
 
 test('catalog filters by bike make/model, numeric price range, stock status, and sorts across full result set before pagination', async () => {
-    const reg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Catalog Filter Admin', email: 'filter-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(reg.status, 201)
-    users.get('email:filter-admin@example.com').role = 'ADMIN'
-    const login = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'filter-admin@example.com', password: 'SecurePass1' }),
-    })
-    const headers = { authorization: `Bearer ${((await login.json()).data.accessToken)}` }
+    const headers = await verifiedAdminHeaders()
 
     const createdIds = []
     const createCatalogProduct = async (body) => {
@@ -1136,17 +1135,7 @@ test('catalog filters by bike make/model, numeric price range, stock status, and
 })
 
 test('cart rejects out-of-stock and over-stock requests with clear messages without mutating persisted cart', async () => {
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Cart Stock Admin', email: 'cart-stock-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:cart-stock-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'cart-stock-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     const rider = await customerSession('cart-stock-rider@example.com')
     const riderHeaders = { authorization: `Bearer ${rider.accessToken}` }
@@ -1354,17 +1343,7 @@ test('Shop categories (Helmets, Tyres, Lighting, Engine Parts, Electrical Parts)
         assert.ok(cats.some((c) => c.slug === expectedSlug), `Expected category ${expectedSlug} in /api/v1/categories`)
     }
 
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Shop Admin', email: 'shop-sections-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:shop-sections-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'shop-sections-admin@example.com', password: 'SecurePass1' }),
-    })
-    const headers = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const headers = await verifiedAdminHeaders()
 
     const createdIds = []
     const createProd = async (body) => {
@@ -1514,17 +1493,7 @@ test('admin image upload enforces admin access & magic-byte validation, and pric
     const customer = await customerSession('upload-blocker-customer@example.com')
     const custHeaders = { authorization: `Bearer ${customer.accessToken}` }
 
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Upload Price Admin', email: 'upload-price-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:upload-price-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'upload-price-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     // 1x1 transparent PNG base64
     const validPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
@@ -1617,17 +1586,7 @@ test('admin image upload enforces admin access & magic-byte validation, and pric
 })
 
 test('catalog search ranks exact names, SKUs, tyre sizes, and aliases before pagination', async () => {
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Search Admin', email: 'search-rank-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:search-rank-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'search-rank-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     const createdIds = []
     try {
@@ -1726,17 +1685,7 @@ test('product variants require selection, reject out-of-stock options, use varia
     const cust = await customerSession('variant-rider@example.com')
     const custHeaders = { authorization: `Bearer ${cust.accessToken}` }
 
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Variant Admin', email: 'variant-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:variant-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'variant-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     let helmetId = null
     let tyreId = null
@@ -1911,17 +1860,7 @@ test('combined hosting allows same-origin requests, blocks untrusted origins wit
 })
 
 test('admin inventory adjustment updates variant stock and summed product stock cleanly', async () => {
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Inv Admin', email: 'inv-variant-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:inv-variant-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'inv-variant-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     const createdIds = []
     try {
@@ -2004,17 +1943,7 @@ test('homepage hero banners allow admin image-only replacement with strict RBAC 
     const cust = await customerSession('hero-banner-cust@example.com')
     const custHeaders = { authorization: `Bearer ${cust.accessToken}` }
 
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Banner Admin', email: 'hero-banner-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:hero-banner-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'hero-banner-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     const uploadedDiskFiles = []
     try {
@@ -2141,17 +2070,7 @@ test('homepage hero banners allow admin image-only replacement with strict RBAC 
 })
 
 test('admin coupons, store settings taxRatePercent, order status filtering, and refund variant stock recovery work together', async () => {
-    const adminReg = await request('/api/v1/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ name: 'Ops Admin', email: 'ops-settings-admin@example.com', password: 'SecurePass1' }),
-    })
-    assert.equal(adminReg.status, 201)
-    users.get('email:ops-settings-admin@example.com').role = 'ADMIN'
-    const adminLogin = await request('/api/v1/auth/login', {
-        method: 'POST',
-        body: JSON.stringify({ email: 'ops-settings-admin@example.com', password: 'SecurePass1' }),
-    })
-    const adminHeaders = { authorization: `Bearer ${(await adminLogin.json()).data.accessToken}` }
+    const adminHeaders = await verifiedAdminHeaders()
 
     const cust = await customerSession('ops-coupon-cust@example.com')
     const custHeaders = { authorization: `Bearer ${cust.accessToken}` }
