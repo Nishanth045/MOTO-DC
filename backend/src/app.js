@@ -99,6 +99,17 @@ const uploadsDir = path.resolve(__dirname, '../../uploads')
 fs.mkdirSync(path.join(uploadsDir, 'products'), { recursive: true })
 fs.mkdirSync(path.join(uploadsDir, 'banners'), { recursive: true })
 app.use('/uploads', express.static(uploadsDir))
+app.get('/uploads/:folder/:filename', async (request, response, next) => {
+    if (!/^\/uploads\/(banners|products)\/(banner|prod)-\d+-[a-f0-9]{12}\.(png|jpg|webp)$/.test(request.path)) return next()
+    try {
+        const prisma = await getPrisma()
+        if (!prisma) return next()
+        const image = await prisma.storeImage.findUnique({ where: { url: request.path } })
+        if (!image) return next()
+        response.setHeader('Cache-Control', 'public, max-age=86400, immutable')
+        response.type(image.contentType).send(Buffer.from(image.data))
+    } catch (error) { next(error) }
+})
 
 // Prevent search indexing of admin endpoints
 app.use(['/api/admin', '/api/v1/admin'], (_request, response, next) => {
@@ -141,16 +152,12 @@ if (!isTestEnvironment) {
             ),
     })
 
-    app.use('/api/v1/auth/otp/request', otpLimiter)
-    app.use('/api/v1/auth/email-otp/request', otpLimiter)
-    app.use('/api/v1/auth/forgot-password', otpLimiter)
-    app.use('/api/v1/auth/otp/verify', authLimiter)
-    app.use('/api/v1/auth/email-otp/verify', authLimiter)
-    app.use('/api/v1/auth/reset-password', authLimiter)
-    app.use('/api/v1/auth/login', authLimiter)
-    app.use('/api/v1/auth/register', authLimiter)
-    app.use('/api/v1/auth/admin/login', adminLoginLimiter)
-    app.use('/api/v1/auth/admin/verify', adminOtpLimiter)
+    for (const prefix of ['/api/v1/auth', '/api/auth']) {
+        app.use([`${prefix}/otp/request`, `${prefix}/email-otp/request`, `${prefix}/forgot-password`], otpLimiter)
+        app.use([`${prefix}/otp/verify`, `${prefix}/email-otp/verify`, `${prefix}/reset-password`, `${prefix}/login`, `${prefix}/register`], authLimiter)
+        app.use(`${prefix}/admin/login`, adminLoginLimiter)
+        app.use(`${prefix}/admin/verify`, adminOtpLimiter)
+    }
     app.use('/api/v1/orders', checkoutLimiter)
     app.use('/api/v1/products', readLimiter)
     app.use('/api/v1/bikes', readLimiter)
@@ -191,6 +198,7 @@ app.get('/health', async (_request, response) => {
             service: 'moto-dc-api',
             status: healthy ? 'ok' : 'degraded',
             environment: env.NODE_ENV,
+            checkout: 'cod-review',
             uptime: Math.floor(process.uptime()),
             db: { status: dbStatus, latencyMs: dbLatencyMs },
             timestamp: new Date().toISOString(),
