@@ -13,7 +13,6 @@ import {
   Bike,
   Wrench,
   Truck,
-  ShieldCheck,
   Award,
   Phone,
   MessageSquare,
@@ -21,9 +20,7 @@ import {
   Settings,
   CheckCircle,
   CreditCard,
-  Landmark,
   Banknote,
-  QrCode,
   Sparkles,
   Tag,
   TrendingUp,
@@ -33,28 +30,12 @@ import './navigation.css'
 import './cinematicHero.css'
 import CinematicHeader from './CinematicHeader.jsx'
 import CinematicHero from './CinematicHero.jsx'
-import AdminLoginPage from './pages/admin/AdminLoginPage.jsx'
-import AdminOtpPage from './pages/admin/AdminOtpPage.jsx'
-import AdminProtectedRoute from './pages/admin/AdminProtectedRoute.jsx'
-import AdminOverview from './pages/admin/AdminOverview.jsx'
-import AdminProducts from './pages/admin/AdminProducts.jsx'
-import AdminOrders from './pages/admin/AdminOrders.jsx'
-import AdminUsers from './pages/admin/AdminUsers.jsx'
-import AdminInventory from './pages/admin/AdminInventory.jsx'
-import AdminCategories from './pages/admin/AdminCategories.jsx'
-import AdminFitment from './pages/admin/AdminFitment.jsx'
-import AdminReports from './pages/admin/AdminReports.jsx'
-import AdminSettings from './pages/admin/AdminSettings.jsx'
-import AdminLiveUsers from './pages/admin/AdminLiveUsers.jsx'
-import Collection from './pages/Collection.jsx'
-import BikeCompany from './pages/BikeCompany.jsx'
-import BikeModel from './pages/BikeModel.jsx'
-import OrderTracking from './pages/OrderTracking.jsx'
-import { bikeCompanies as STATIC_BIKE_COMPANIES, partCategories as STATIC_PART_CATEGORIES, parseSearchQuery } from './data/bikeData.js'
+import { bikeCompanies as STATIC_BIKE_COMPANIES, partCategories as STATIC_PART_CATEGORIES } from './data/bikeData.js'
 import {
   addCartItem,
   createAddress,
   createOrder,
+  previewOrder,
   createRazorpayOrder,
   createReview,
   getAddresses,
@@ -87,7 +68,6 @@ import {
   formatRupees,
   getNumericPrice,
   getSingleVariant,
-  getStoredCompatibilityText,
   hasMultipleVariants,
   isProductPurchasable,
 } from './lib/productFormat.js'
@@ -96,6 +76,24 @@ import {
   setSelectedBike,
   subscribeSelectedBike,
 } from './lib/selectedBike.js'
+
+const AdminLoginPage = React.lazy(() => import('./pages/admin/AdminLoginPage.jsx'))
+const AdminOtpPage = React.lazy(() => import('./pages/admin/AdminOtpPage.jsx'))
+const AdminProtectedRoute = React.lazy(() => import('./pages/admin/AdminProtectedRoute.jsx'))
+const AdminOverview = React.lazy(() => import('./pages/admin/AdminOverview.jsx'))
+const AdminProducts = React.lazy(() => import('./pages/admin/AdminProducts.jsx'))
+const AdminOrders = React.lazy(() => import('./pages/admin/AdminOrders.jsx'))
+const AdminUsers = React.lazy(() => import('./pages/admin/AdminUsers.jsx'))
+const AdminInventory = React.lazy(() => import('./pages/admin/AdminInventory.jsx'))
+const AdminCategories = React.lazy(() => import('./pages/admin/AdminCategories.jsx'))
+const AdminFitment = React.lazy(() => import('./pages/admin/AdminFitment.jsx'))
+const AdminReports = React.lazy(() => import('./pages/admin/AdminReports.jsx'))
+const AdminSettings = React.lazy(() => import('./pages/admin/AdminSettings.jsx'))
+const AdminLiveUsers = React.lazy(() => import('./pages/admin/AdminLiveUsers.jsx'))
+const Collection = React.lazy(() => import('./pages/Collection.jsx'))
+const BikeCompany = React.lazy(() => import('./pages/BikeCompany.jsx'))
+const BikeModel = React.lazy(() => import('./pages/BikeModel.jsx'))
+const OrderTracking = React.lazy(() => import('./pages/OrderTracking.jsx'))
 
 const POPULAR_BRAND_IDS = [
   'royal-enfield',
@@ -401,7 +399,7 @@ function App() {
 
   // Payment modal
   const [paymentOpen, setPaymentOpen] = useState(false)
-  const [paymentMethod, setPaymentMethod] = useState('UPI')
+  const [paymentMethod, setPaymentMethod] = useState('COD')
   const [paymentLoading, setPaymentLoading] = useState(false)
   const [confirmedOrder, setConfirmedOrder] = useState(null)
 
@@ -453,6 +451,7 @@ function App() {
   // Load live catalog, bike brands, categories & payment capabilities from backend API
   useEffect(() => {
     let cancelled = false
+    if (isAdminRoute) return
     getProducts({ limit: 40 })
       .then((items) => {
         if (cancelled) return
@@ -489,14 +488,15 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [isAdminRoute])
 
   // Load persisted Cart, Wishlist & Saved Addresses when authenticated
   useEffect(() => {
-    if (!account) return
+    if (!account || isAdminRoute) return
+    let cancelled = false
     getCart()
       .then((result) => {
-        if (Array.isArray(result?.items)) {
+        if (!cancelled && Array.isArray(result?.items)) {
           setCart(expandServerCartItems(result.items))
         }
       })
@@ -504,7 +504,7 @@ function App() {
 
     getWishlist()
       .then((items) => {
-        if (Array.isArray(items)) {
+        if (!cancelled && Array.isArray(items)) {
           const ids = items.map((entry) => (typeof entry === 'string' ? entry : entry.id)).filter(Boolean)
           setWishlist(ids)
         }
@@ -513,14 +513,15 @@ function App() {
 
     getAddresses()
       .then((items) => {
-        if (Array.isArray(items)) {
+        if (!cancelled && Array.isArray(items)) {
           setAddressesList(items)
           const def = items.find((a) => a.isDefault) || items[0]
           if (def) setSelectedAddressId(def.id)
         }
       })
       .catch(() => {})
-  }, [account])
+    return () => { cancelled = true }
+  }, [account, isAdminRoute])
 
   // Sync authoritative server cart prices & stock whenever signed-in user opens Cart Drawer
   useEffect(() => {
@@ -685,6 +686,7 @@ function App() {
     if (authData.refreshToken) {
       localStorage.setItem('moto-dc-refresh-token', authData.refreshToken)
     }
+    setPassword('')
     setAccount(authData.user)
     setAuthOpen(false)
     window.dispatchEvent(new CustomEvent('motodc:auth-changed', { detail: { account: authData.user } }))
@@ -701,10 +703,14 @@ function App() {
         acc[key].quantity += 1
         return acc
       }, {})
-      for (const entry of Object.values(grouped)) {
-        try {
-          await addCartItem(entry.productId, entry.quantity, entry.variantId)
-        } catch {}
+      try {
+        const saved = await getCart()
+        for (const entry of Object.values(grouped)) {
+          const existing = saved.items.find((item) => item.productId === entry.productId && (item.variantId || null) === entry.variantId)
+          await addCartItem(entry.productId, (existing?.quantity || 0) + entry.quantity, entry.variantId)
+        }
+      } catch {
+        setToast('Some items could not be added. Please check the quantities in your cart.')
       }
       try {
         const synced = await getCart()
@@ -722,7 +728,12 @@ function App() {
     try {
       if (authMode === 'signup') {
         const data = await registerCustomer({ name: fullName, email, password })
-        await completeAuthSession(data, `Welcome to Moto DC, ${data.user?.name || 'Rider'}`)
+        if (!data?.verificationRequired) throw new Error('Unable to start verification. Please try again.')
+        setEmail(data.email)
+        setOtpTarget(data.email)
+        setOtpSent(true)
+        setOtp('')
+        setAuthStep('otp')
       } else {
         const data = await loginCustomer({ email, password })
         await completeAuthSession(data, `Welcome back, ${data.user?.name || 'Rider'}`)
@@ -772,7 +783,7 @@ function App() {
 
   const requestOtp = async (event) => {
     event.preventDefault()
-    const isEmail = authMethod === 'email'
+    const isEmail = authMethod === 'email' || authMode === 'signup'
     if (!isEmail && !otpCapabilities.sms) {
       setOtpSent(false)
       setAuthError('Phone OTP is unavailable because SMS delivery is not configured. Use Email OTP or Password to sign in.')
@@ -814,7 +825,7 @@ function App() {
 
   const verifyOtp = async (event) => {
     event.preventDefault()
-    const isEmail = authMethod === 'email'
+    const isEmail = authMethod === 'email' || authMode === 'signup'
     if (!isEmail && !otpCapabilities.sms) {
       setAuthError('Phone OTP is unavailable because SMS delivery is not configured.')
       return
@@ -830,9 +841,11 @@ function App() {
     setAuthLoading(true)
     setAuthError('')
     try {
-      const data = isEmail
-        ? await verifyCustomerEmailOtp(target, cleanCode)
-        : await verifyCustomerPhoneOtp(target, cleanCode)
+      const data = authMode === 'signup'
+        ? await registerCustomer({ name: fullName, email: target, password, code: cleanCode })
+        : isEmail
+          ? await verifyCustomerEmailOtp(target, cleanCode)
+          : await verifyCustomerPhoneOtp(target, cleanCode)
       await completeAuthSession(data)
       setOtpSent(false)
       setOtpTarget('')
@@ -853,6 +866,9 @@ function App() {
     localStorage.removeItem('moto-dc-access-token')
     localStorage.removeItem('moto-dc-refresh-token')
     setAccount(null)
+    setConfirmedOrder(null)
+    setPaymentOpen(false)
+    setCouponCode('')
     setCart([])
     setAddressesList([])
     setSelectedAddressId('')
@@ -864,6 +880,7 @@ function App() {
   // Cart & Wishlist actions
   const addToCart = async (product, chosenVariant = null) => {
     if (!product) return false
+    setConfirmedOrder(null)
     const targetVariant = chosenVariant || getSingleVariant(product)
     if (hasMultipleVariants(product) && !targetVariant) {
       setSelectedProduct(product)
@@ -1052,7 +1069,7 @@ function App() {
       window.setTimeout(() => setToast(''), 3200)
       return
     }
-    if (!selectedAddressId && addressesList.length === 0) {
+    if (!selectedAddressId || newAddressOpen) {
       setNewAddressOpen(true)
       setToast('Please add a delivery address before placing your order')
       window.setTimeout(() => setToast(''), 3400)
@@ -1062,18 +1079,12 @@ function App() {
     setPaymentError('')
     try {
       const idempotencyKey = window.crypto?.randomUUID ? window.crypto.randomUUID() : `idem_${Date.now()}`
-      const order = await createOrder(
-        {
-          addressId: selectedAddressId || undefined,
-          couponCode: couponCode.trim() || undefined,
-          idempotencyKey,
-        },
-        idempotencyKey
-      )
-      setCart([])
+      const details = { addressId: selectedAddressId, couponCode: couponCode.trim() || undefined }
+      const preview = await previewOrder(details)
+      if (!preview?.quote) throw new Error('Please refresh your cart and try again.')
       setConfirmedOrder(null)
-      setPaymentMethod(paymentConfig.razorpayEnabled ? 'RAZORPAY' : 'COD')
-      setPaymentOpen(order)
+      setPaymentMethod('COD')
+      setPaymentOpen({ ...preview, details, idempotencyKey })
     } catch (error) {
       setToast(error.message || 'Checkout could not be completed')
       window.setTimeout(() => setToast(''), 3500)
@@ -1083,21 +1094,28 @@ function App() {
   }
 
   const confirmPayment = async () => {
-    if (!paymentOpen?.id) return
+    if (paymentLoading || (!paymentOpen?.id && !paymentOpen?.quote)) return
     setPaymentLoading(true)
     setPaymentError('')
     try {
       if (paymentMethod === 'COD') {
-        const result = await payOrder(paymentOpen.id, 'COD')
-        const completed = result?.order || paymentOpen
-        setConfirmedOrder(completed)
+        const completed = paymentOpen.quote
+          ? await createOrder({
+              ...paymentOpen.details, method: 'COD', quote: paymentOpen.quote,
+            }, paymentOpen.idempotencyKey)
+          : (await payOrder(paymentOpen.id, 'COD'))?.order
+        if (completed?.status !== 'CONFIRMED') throw new Error('Could not confirm the order. Please check My Orders.')
+        if (paymentOpen.quote) {
+          setCart([])
+          setCouponCode('')
+          setConfirmedOrder(completed)
+        }
         setPaymentOpen(false)
-        setCart([])
         window.dispatchEvent(new CustomEvent('motodc:order-updated', { detail: completed }))
         return
       }
 
-      // Real Razorpay Test/Live Mode flow with HMAC server verification
+      if (!paymentConfig.razorpayEnabled) throw new Error('Online payments are unavailable.')
       const rzpOrder = await createRazorpayOrder(paymentOpen.id)
       if (!window.Razorpay) {
         throw new Error('Razorpay Checkout SDK failed to load. Please refresh or use Cash on Delivery.')
@@ -1186,7 +1204,7 @@ function App() {
 
   const selectedFinderCompany = useMemo(
     () => bikeCompanies.find((c) => c.name === finder.company || c.id === finder.company),
-    [finder.company]
+    [bikeCompanies, finder.company]
   )
 
   const selectedFinderModel = useMemo(
@@ -1272,6 +1290,7 @@ function App() {
   // Completely separate and protected Admin Portal architecture
   if (isAdminRoute) {
     return (
+      <React.Suspense fallback={<p className="catalog-status" role="status">Loading…</p>}>
       <Routes>
         <Route path="/admin/login" element={<AdminLoginPage />} />
         <Route path="/admin/verify-otp" element={<AdminOtpPage />} />
@@ -1291,6 +1310,7 @@ function App() {
         <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
         <Route path="/admin/*" element={<Navigate to="/admin/dashboard" replace />} />
       </Routes>
+      </React.Suspense>
     )
   }
 
@@ -1315,6 +1335,7 @@ function App() {
         onSelectProduct={setSelectedProduct}
       />
 
+      <React.Suspense fallback={<p className="catalog-status" role="status">Loading…</p>}>
       <Routes>
         {/* Dedicated Collection pages */}
         <Route
@@ -1728,9 +1749,11 @@ function App() {
                   )}
 
                   <div className="bike-grid">
-                    {catalog.length === 0 ? (
+                    {catalog.length === 0 ? !catalogLoading && !catalogError && (
                       <p className="catalog-status">
-                        No parts match your current filter. Try clearing the search or choosing another category.
+                        {allProducts.length === 0
+                          ? <>Our online catalog is coming soon. <a href="https://wa.me/918667330747" target="_blank" rel="noreferrer">Ask the workshop about a part</a></>
+                          : 'No parts match your current filter. Try clearing the search or choosing another category.'}
                       </p>
                     ) : (
                       catalog.map((product) => (
@@ -2080,6 +2103,7 @@ function App() {
           }
         />
       </Routes>
+      </React.Suspense>
 
       {/* ── 12. Professional Footer (Navy Blue #142D4E) ── */}
       <footer className="site-footer">
@@ -2153,9 +2177,6 @@ function App() {
         <div className="footer-bottom">
           <span>&copy; {new Date().getFullYear()} MOTO DC. All rights reserved.</span>
           <div className="footer-payments">
-            <span className="footer-pay-badge">UPI</span>
-            <span className="footer-pay-badge">CARDS</span>
-            <span className="footer-pay-badge">NET BANKING</span>
             <span className="footer-pay-badge">CASH ON DELIVERY</span>
           </div>
         </div>
@@ -2639,12 +2660,12 @@ function App() {
               )
             ) : authStep === 'identifier' ? (
               <>
-                <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem' }}>
+                {authMode === 'login' && <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.85rem' }}>
                   {[
                     { id: 'password', label: 'Password', disabled: false },
                     { id: 'email', label: 'Email OTP', disabled: false },
                     { id: 'phone', label: 'Phone OTP', disabled: !otpCapabilities.sms },
-                  ].map((tab) => (
+                  ].filter((tab) => !tab.disabled).map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
@@ -2673,10 +2694,10 @@ function App() {
                       {tab.label}
                     </button>
                   ))}
-                </div>
-                {!otpCapabilities.sms && (
-                  <p style={{ fontSize: '0.78rem', color: '#475569', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '0.5rem 0.7rem', margin: '0 0 0.9rem' }}>
-                    Phone OTP is unavailable because SMS delivery is not configured. Use <strong>Email OTP</strong> or <strong>Password</strong> to sign in.
+                </div>}
+                {authMode === 'signup' && (
+                  <p style={{ fontSize: '0.86rem', color: '#475569', margin: '0 0 1rem' }}>
+                    We’ll send a six-digit code to verify your email before creating your account.
                   </p>
                 )}
 
@@ -2712,7 +2733,7 @@ function App() {
                       style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', padding: '0.85rem', borderRadius: '6px', color: '#142D4E' }}
                     />
                     <button className="button button-primary" type="submit" disabled={authLoading}>
-                      {authLoading ? 'Please wait...' : authMode === 'signup' ? 'Create Account' : 'Sign In'} <ArrowRight size={15} />
+                      {authLoading ? 'Please wait...' : authMode === 'signup' ? 'Send verification code' : 'Sign In'} <ArrowRight size={15} />
                     </button>
                     {authMode === 'login' && (
                       <button
@@ -2759,7 +2780,7 @@ function App() {
                     type="button"
                     style={{ color: '#D62828', background: 'none', border: 'none', fontWeight: 700, textDecoration: 'underline', padding: 0 }}
                     onClick={() => {
-                      setAuthMode(authMode === 'login' ? 'signup' : 'login')
+                      openAuth(authMode === 'login' ? 'signup' : 'login')
                       setAuthError('')
                     }}
                   >
@@ -2802,7 +2823,7 @@ function App() {
                     }}
                   />
                   <button className="button button-primary" type="submit" disabled={authLoading}>
-                    {authLoading ? 'Verifying...' : 'Verify & Sign In'} <ArrowRight size={15} />
+                    {authLoading ? 'Verifying...' : authMode === 'signup' ? 'Verify & Create Account' : 'Verify & Sign In'} <ArrowRight size={15} />
                   </button>
                 </form>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.9rem', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -2810,7 +2831,7 @@ function App() {
                     type="button"
                     disabled={authLoading}
                     style={{ color: '#142D4E', background: 'none', border: 'none', fontSize: '0.8rem', fontWeight: 700, textDecoration: 'underline', padding: 0 }}
-                    onClick={requestOtp}
+                    onClick={authMode === 'signup' ? submitPasswordAuth : requestOtp}
                   >
                     {otpSent ? 'Resend verification code' : 'Retry sending code'}
                   </button>
@@ -2825,7 +2846,7 @@ function App() {
                       setAuthError('')
                     }}
                   >
-                    Change method / use password
+                    {authMode === 'signup' ? 'Edit account details' : 'Change method / use password'}
                   </button>
                 </div>
               </>
@@ -2971,7 +2992,7 @@ function App() {
               </div>
             ) : (
               <>
-                <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ minHeight: '8rem', flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
                   {Object.values(
                     cart.reduce((acc, item) => {
                       const key = item.cartKey || `${item.id}::${item.variantId || ''}`
@@ -3088,11 +3109,11 @@ function App() {
                       {newAddressOpen ? (
                         <form onSubmit={saveNewAddress} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem', background: '#F8FAFC', padding: '0.65rem', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
                           <input placeholder="Recipient Name" value={addressDraft.name} onChange={(e) => setAddressDraft({ ...addressDraft, name: e.target.value })} required style={{ gridColumn: '1 / -1', padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
-                          <input placeholder="Phone" value={addressDraft.phone} onChange={(e) => setAddressDraft({ ...addressDraft, phone: e.target.value })} required style={{ gridColumn: '1 / -1', padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
+                          <input placeholder="Phone" type="tel" pattern="(?:[+]91)?[6-9][0-9]{9}" title="Enter a 10-digit Indian mobile number" value={addressDraft.phone} onChange={(e) => setAddressDraft({ ...addressDraft, phone: e.target.value })} required style={{ gridColumn: '1 / -1', padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
                           <input placeholder="Street / Door No." value={addressDraft.line1} onChange={(e) => setAddressDraft({ ...addressDraft, line1: e.target.value })} required style={{ gridColumn: '1 / -1', padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
                           <input placeholder="City" value={addressDraft.city} onChange={(e) => setAddressDraft({ ...addressDraft, city: e.target.value })} required style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
                           <input placeholder="State" value={addressDraft.state} onChange={(e) => setAddressDraft({ ...addressDraft, state: e.target.value })} required style={{ padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
-                          <input placeholder="PIN (6 digits)" pattern="[0-9]{5,6}" value={addressDraft.postalCode} onChange={(e) => setAddressDraft({ ...addressDraft, postalCode: e.target.value })} required style={{ gridColumn: '1 / -1', padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
+                          <input placeholder="PIN (6 digits)" pattern="[1-9][0-9]{5}" inputMode="numeric" value={addressDraft.postalCode} onChange={(e) => setAddressDraft({ ...addressDraft, postalCode: e.target.value })} required style={{ gridColumn: '1 / -1', padding: '0.45rem', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '0.82rem' }} />
                           <button type="submit" className="button button-navy" style={{ gridColumn: '1 / -1', padding: '0.5rem', fontSize: '0.8rem' }}>Save Delivery Address</button>
                         </form>
                       ) : addressesList.length > 0 ? (
@@ -3170,7 +3191,7 @@ function App() {
                   SECURE CHECKOUT
                 </p>
                 <h2 style={{ margin: '0.25rem 0 0', fontSize: '1.4rem', color: '#142D4E' }}>
-                  Select Payment Method
+                  {paymentOpen.quote ? 'Review your order' : 'Select Payment Method'}
                 </h2>
               </div>
               <button
@@ -3205,10 +3226,10 @@ function App() {
                     letterSpacing: '0.08em',
                   }}
                 >
-                  Order Reference
+                  {paymentOpen.quote ? 'Delivery to' : 'Order reference'}
                 </span>
                 <strong style={{ display: 'block', fontSize: '1rem', color: '#142D4E', fontFamily: 'var(--font-mono)' }}>
-                  {paymentOpen.number}
+                  {paymentOpen.quote ? paymentOpen.destination : paymentOpen.number}
                 </strong>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -3228,11 +3249,21 @@ function App() {
               </div>
             </div>
 
+            {paymentOpen.quote && (
+              <div className="checkout-breakdown">
+                {paymentOpen.lines.map((line) => (
+                  <div key={line.id}><span>{line.name} × {line.quantity}</span><strong>{formatRupees(line.amount)}</strong></div>
+                ))}
+                {paymentOpen.discount > 0 && <div><span>Discount</span><strong>−{formatRupees(paymentOpen.discount)}</strong></div>}
+                <div><span>Tax</span><strong>{formatRupees(paymentOpen.tax)}</strong></div>
+                <div><span>Delivery</span><strong>{paymentOpen.shipping ? formatRupees(paymentOpen.shipping) : 'Free'}</strong></div>
+              </div>
+            )}
             <div
               className="payment-method-grid"
               style={{
                 display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
+                gridTemplateColumns: paymentConfig.razorpayEnabled && !paymentOpen.quote ? '1fr 1fr' : '1fr',
                 gap: '0.85rem',
                 marginBottom: '1rem',
               }}
@@ -3240,11 +3271,11 @@ function App() {
               {[
                 {
                   id: 'RAZORPAY',
-                  label: paymentConfig.razorpayEnabled ? `Razorpay (${paymentConfig.mode.toUpperCase()})` : 'Razorpay Online',
+                  label: 'Razorpay Online',
                   icon: <CreditCard size={18} />,
                 },
                 { id: 'COD', label: 'Cash on Delivery', icon: <Banknote size={18} /> },
-              ].map((m) => (
+              ].filter((m) => m.id === 'COD' || (paymentConfig.razorpayEnabled && !paymentOpen.quote)).map((m) => (
                 <button
                   key={m.id}
                   type="button"
@@ -3270,12 +3301,6 @@ function App() {
                 </button>
               ))}
             </div>
-
-            {!paymentConfig.razorpayEnabled && paymentMethod === 'RAZORPAY' && (
-              <p style={{ color: '#92400E', fontSize: '0.8rem', margin: '0 0 0.85rem', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '6px', padding: '0.55rem 0.75rem' }}>
-                Razorpay keys are not configured on this server yet. Configure test credentials in <code>backend/.env</code> or select Cash on Delivery to place a test order.
-              </p>
-            )}
 
             {paymentError && (
               <p style={{ color: '#D62828', fontSize: '0.82rem', margin: '0 0 1rem', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '6px', padding: '0.6rem 0.75rem' }} role="alert">
