@@ -5,7 +5,7 @@ export function getRazorpayConfig() {
   const keyId = String(env.RAZORPAY_KEY_ID || '').trim()
   const keySecret = String(env.RAZORPAY_KEY_SECRET || '').trim()
   const webhookSecret = String(env.RAZORPAY_WEBHOOK_SECRET || '').trim()
-  const enabled = Boolean(keyId && keySecret)
+  const enabled = Boolean(keyId && keySecret && webhookSecret && /^rzp_(test|live)_/.test(keyId))
   return {
     razorpayEnabled: enabled,
     keyId: enabled ? keyId : null,
@@ -37,6 +37,7 @@ export async function createRazorpayOrder({ orderId, orderNumber, amount, curren
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64')
   const res = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
+    signal: AbortSignal.timeout(12000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Basic ${auth}`,
@@ -50,7 +51,7 @@ export async function createRazorpayOrder({ orderId, orderNumber, amount, curren
   })
 
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
+  if (!res.ok || !data.id || data.amount !== amountPaise || data.currency !== currency) {
     const err = new Error(data?.error?.description || 'Failed to create Razorpay order')
     err.statusCode = 502
     err.code = 'RAZORPAY_ORDER_FAILED'
@@ -114,6 +115,7 @@ export async function refundRazorpayPayment({ paymentId, amountPaise = null, rea
 
   const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`, {
     method: 'POST',
+    signal: AbortSignal.timeout(12000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Basic ${auth}`,
@@ -134,4 +136,16 @@ export async function refundRazorpayPayment({ paymentId, amountPaise = null, rea
     amount: data.amount,
     status: data.status || 'processed',
   }
+}
+
+export async function checkCapture(order, paymentId) {
+  const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64')
+  const response = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+    headers: { Authorization: 'Basic ' + auth }, redirect: 'error', signal: AbortSignal.timeout(12000),
+  })
+  if (!response.ok) return false
+  const payment = await response.json()
+  return payment.status === 'captured' && payment.captured === true &&
+    payment.id === paymentId && payment.order_id === order.payment.providerOrderId &&
+    payment.amount === order.total * 100 && payment.currency === order.currency
 }
