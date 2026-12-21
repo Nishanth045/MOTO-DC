@@ -1,3 +1,4 @@
+import { closeOrder } from '../services/orderClosure.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +55,7 @@ const variantSchema = z.object({
     sku: z.string().trim().max(64).optional().nullable(),
     label: z.string().trim().min(1).max(80),
     optionName: z.string().trim().min(1).max(40).optional(),
-    attributes: z.record(z.any()).optional().nullable(),
+    attributes: z.record(z.string(), z.any()).optional().nullable(),
     price: z.coerce.number().int().nonnegative(),
     stock: z.coerce.number().int().nonnegative(),
     isDefault: z.boolean().optional(),
@@ -75,7 +76,7 @@ const productSchema = z.object({
     fitmentType: z.enum(['UNIVERSAL', 'VEHICLE_SPECIFIC', 'MULTI_VEHICLE']).optional(),
     image: z.string().trim().optional().nullable(),
     tag: z.string().trim().max(60).optional().nullable(),
-    attributes: z.record(z.any()).optional().nullable(),
+    attributes: z.record(z.string(), z.any()).optional().nullable(),
     compatibleBikes: z.array(z.any()).optional(),
     variants: z.array(variantSchema).optional(),
 }).passthrough()
@@ -267,7 +268,12 @@ router.post('/products', async (request, response, next) => {
             details: { name: product.name, price: product.price, stock: product.stock },
         })
         response.status(201).json({ success: true, data: product })
-    } catch (error) { next(error) }
+    } catch (error) {
+        if (error.code === 'P2002') return response.status(409).json({ success: false, error: {
+            code: 'PRODUCT_EXISTS', message: 'A product with this SKU or slug already exists.',
+        } })
+        next(error)
+    }
 })
 
 router.put('/products/:id', async (request, response, next) => {
@@ -571,12 +577,19 @@ async function handleOrderStatusUpdate(request, response, next) {
             note: z.string().trim().max(240).optional(),
         }).safeParse(request.body)
         if (!parsed.success) return response.status(400).json({ success: false, error: { code: 'INVALID_ORDER_STATUS', message: 'Order status is invalid' } })
-        const order = await dbUpdateOrderStatus(request.params.id, parsed.data.status, {
-            trackingNumber: parsed.data.trackingNumber,
-            carrier: parsed.data.carrier,
-            note: parsed.data.note,
-        })
-        if (!order) return response.status(404).json({ success: false, error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } })
+        const current = await dbFindOrder(request.params.id)
+        if (!current) return response.status(404).json({ success: false, error: { code: 'ORDER_NOT_FOUND', message: 'Order not found' } })
+        const { status, note } = parsed.data
+        if (['CANCELLED', 'REFUNDED'].includes(current.status) ||
+            (current.status === 'PAYMENT_PENDING' && !['CANCELLED', 'PAYMENT_PENDING'].includes(status)) ||
+            (status !== current.status && ['REFUNDED', 'PAID', 'PAYMENT_PENDING'].includes(status))) {
+            return response.status(409).json({ success: false, error: {
+                code: 'INVALID_TRANSITION', message: 'Closed orders cannot be changed. Use the payment or refund workflow for payment changes.',
+            } })
+        }
+        const order = status === 'CANCELLED'
+            ? await closeOrder(current, { status, actorId: request.auth.userId, note: note || 'Cancelled by store' })
+            : await dbUpdateOrderStatus(current.id, status, { ...parsed.data, expectedStatus: current.status })
         await recordAuditLog({
             actorId: request.auth.userId,
             actorEmail: request.userEmail,
@@ -617,80 +630,8 @@ router.post('/orders/:id/refund', async (request, response, next) => {
             })
         }
 
-        const prisma = await getPrisma()
-        if (prisma) {
-            await prisma.$transaction(async (tx) => {
-                for (const item of existing.items || []) {
-                    const product = await tx.product.findUnique({ where: { id: item.productId } })
-                    if (product) {
-                        if (item.variantId) {
-                            const variant = await tx.productVariant.findUnique({ where: { id: item.variantId } })
-                            if (variant) {
-                                await tx.productVariant.update({
-                                    where: { id: variant.id },
-                                    data: { stock: { increment: item.quantity } },
-                                })
-                                const activeVars = await tx.productVariant.findMany({
-                                    where: { productId: product.id, status: 'ACTIVE' },
-                                })
-                                await tx.product.update({
-                                    where: { id: product.id },
-                                    data: { stock: activeVars.reduce((sum, v) => sum + Number(v.stock || 0), 0) },
-                                })
-                            } else {
-                                await tx.product.update({
-                                    where: { id: product.id },
-                                    data: { stock: { increment: item.quantity } },
-                                })
-                            }
-                        } else {
-                            await tx.product.update({
-                                where: { id: product.id },
-                                data: { stock: { increment: item.quantity } },
-                            })
-                        }
-                        await tx.inventoryTransaction.create({
-                            data: {
-                                productId: product.id,
-                                delta: item.quantity,
-                                previousStock: product.stock,
-                                newStock: product.stock + item.quantity,
-                                reason: 'ORDER_REFUND_RESTORE',
-                                actorId: request.auth.userId,
-                                referenceId: existing.number,
-                            },
-                        })
-                    }
-                }
-                if (existing.payment) {
-                    await tx.payment.update({
-                        where: { id: existing.payment.id },
-                        data: {
-                            status: 'REFUNDED',
-                            ...(gatewayRefund ? { rawPayload: gatewayRefund } : {}),
-                        },
-                    })
-                }
-            }, { maxWait: 10_000, timeout: 25_000 })
-        } else {
-            for (const item of existing.items || []) {
-                const prod = await dbFindProduct(item.productId)
-                if (prod) {
-                    await dbAdjustInventory({
-                        productId: prod.id,
-                        newStock: Number(prod.stock || 0) + Number(item.quantity || 0),
-                        reason: 'ORDER_REFUND_RESTORE',
-                        actorId: request.auth.userId,
-                        referenceId: existing.number,
-                    })
-                }
-            }
-            if (existing.payment) {
-                existing.payment.status = 'REFUNDED'
-            }
-        }
-
-        const order = await dbUpdateOrderStatus(existing.id, 'REFUNDED', {
+        const order = await closeOrder(existing, {
+            status: 'REFUNDED', actorId: request.auth.userId, gatewayRefund,
             note: gatewayRefund ? `${reason} (Razorpay refund ${gatewayRefund.refundId})` : reason,
         })
         await recordAuditLog({

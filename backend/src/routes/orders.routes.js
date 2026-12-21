@@ -1,3 +1,5 @@
+import { getRazorpayConfig } from '../services/paymentService.js'
+import { closeOrder } from '../services/orderClosure.js'
 /**
  * orders.routes.js — Idempotent, atomic checkout, stock reservation & order tracking
  */
@@ -23,7 +25,7 @@ const router = Router()
 
 const checkoutSchema = z.object({
     addressId: z.string().min(1).optional(),
-    method: z.literal('COD').optional(),
+    method: z.enum(['COD', 'RAZORPAY']).optional(),
     quote: z.string().length(64).optional(),
     couponCode: z.string().trim().max(32).optional(),
     idempotencyKey: z.string().trim().max(100).optional(),
@@ -89,7 +91,7 @@ function quoteId(items, totals, address) {
 }
 
 function validateQuote(details, items, totals, address) {
-    if (details.method === 'COD' && quoteId(items, totals, address) !== details.quote) {
+    if (details.method && quoteId(items, totals, address) !== details.quote) {
         throw checkoutError('Your cart, price or address changed. Close this window and review your order again.')
     }
 }
@@ -109,7 +111,7 @@ router.post('/preview', async (request, response, next) => {
     try {
         const { addressId, couponCode } = checkoutSchema.parse(request.body)
         const userId = request.auth.userId
-        if (!await isCodEnabled()) throw checkoutError('Cash on delivery is temporarily unavailable.', 'COD_UNAVAILABLE')
+        if (!getRazorpayConfig().razorpayEnabled && !await isCodEnabled()) throw checkoutError('Cash on delivery is temporarily unavailable.', 'COD_UNAVAILABLE')
         const prisma = await getPrisma()
         const address = addressId && (prisma
             ? await prisma.address.findFirst({ where: { id: addressId, userId } })
@@ -130,6 +132,27 @@ router.post('/preview', async (request, response, next) => {
         next(error)
     }
 })
+
+// Concurrent submissions can conflict at the database even when both
+// requests have the same key. Retry only a rolled-back transaction.
+async function placeOnce(prisma, input) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await createOrderWithTransaction(prisma, input)
+        } catch (error) {
+            if (error.code === 'P2002' && input.idempotencyKey) {
+                const order = await prisma.order.findFirst({
+                    where: { idempotencyKey: input.idempotencyKey, userId: input.userId },
+                    include: { items: true, payment: true },
+                })
+                if (order) return { existing: true, order }
+                throw checkoutError('Please review your cart and try again.')
+            }
+            if (error.code !== 'P2034') throw error
+            if (attempt === 2) throw checkoutError('The cart is being updated. Please review it again.')
+        }
+    }
+}
 
 async function createOrderWithTransaction(prisma, { userId, addressId, inlineShipping, couponCode, idempotencyKey }) {
     const pricing = await computePricingRules()
@@ -347,14 +370,20 @@ router.post('/', async (request, response, next) => {
 
         const idempotencyKey = request.header('idempotency-key') || parsed.data.idempotencyKey || undefined
         const cod = parsed.data.method === 'COD'
-        if (cod && (!idempotencyKey || idempotencyKey.length > 100 || !parsed.data.quote || !parsed.data.addressId)) {
+        if (parsed.data.method === 'RAZORPAY' && !getRazorpayConfig().razorpayEnabled) {
+            throw checkoutError('Online payments are unavailable.', 'PAYMENT_GATEWAY_NOT_CONFIGURED', 503)
+        }
+        if (env.NODE_ENV === 'production' && !parsed.data.method) {
+            throw checkoutError('Please review the order and choose a payment method.', 'REVIEW_REQUIRED', 400)
+        }
+        if (parsed.data.method && (!idempotencyKey || idempotencyKey.length > 100 || !parsed.data.quote || !parsed.data.addressId)) {
             throw checkoutError('Please review the order before confirming.', 'REVIEW_REQUIRED', 400)
         }
         if (cod && !await isCodEnabled()) throw checkoutError('Cash on delivery is temporarily unavailable.', 'COD_UNAVAILABLE')
         const prisma = await getPrisma()
 
         if (prisma) {
-            const { existing, order } = await createOrderWithTransaction(prisma, {
+            const { existing, order } = await placeOnce(prisma, {
                 userId,
                 addressId: parsed.data.addressId || null,
                 inlineShipping: parsed.data,
@@ -533,6 +562,9 @@ router.post('/:id/pay', async (request, response, next) => {
         }
 
         const method = parsed.data.method
+        if (method === 'COD' && order.payment?.providerOrderId) {
+            throw checkoutError('Online checkout has already started. Check your payment status.', 'ONLINE_PAYMENT_STARTED')
+        }
         if (method === 'COD') {
             if (!await isCodEnabled()) {
                 return response.status(409).json({ success: false, error: { code: 'COD_UNAVAILABLE', message: 'Cash on delivery is temporarily unavailable.' } })
@@ -606,87 +638,9 @@ router.post('/:id/cancel', async (request, response, next) => {
             })
         }
 
-        const prisma = await getPrisma()
-        if (prisma) {
-            const cancelled = await prisma.$transaction(async (tx) => {
-                const claim = await tx.order.updateMany({
-                    where: { id: order.id, userId: request.auth.userId, status: order.status },
-                    data: { status: 'CANCELLED', statusHistory: [
-                        ...(Array.isArray(order.statusHistory) ? order.statusHistory : []),
-                        { status: 'CANCELLED', note: 'Cancelled by customer', timestamp: new Date().toISOString() },
-                    ] },
-                })
-                if (!claim.count) return null
-                for (const item of order.items || []) {
-                    const product = await tx.product.findUnique({ where: { id: item.productId } })
-                    if (product) {
-                        if (item.variantId) {
-                            const variant = await tx.productVariant.findUnique({ where: { id: item.variantId } })
-                            if (variant) {
-                                await tx.productVariant.update({
-                                    where: { id: variant.id },
-                                    data: { stock: { increment: item.quantity } },
-                                })
-                                const activeVars = await tx.productVariant.findMany({
-                                    where: { productId: product.id, status: 'ACTIVE' },
-                                })
-                                await tx.product.update({
-                                    where: { id: product.id },
-                                    data: { stock: activeVars.reduce((sum, v) => sum + Number(v.stock || 0), 0) },
-                                })
-                            } else {
-                                await tx.product.update({
-                                    where: { id: product.id },
-                                    data: { stock: { increment: item.quantity } },
-                                })
-                            }
-                        } else {
-                            await tx.product.update({
-                                where: { id: product.id },
-                                data: { stock: { increment: item.quantity } },
-                            })
-                        }
-                        await tx.inventoryTransaction.create({
-                            data: {
-                                productId: product.id,
-                                delta: item.quantity,
-                                previousStock: product.stock,
-                                newStock: product.stock + item.quantity,
-                                reason: 'ORDER_CANCELLED_RESTORE',
-                                actorId: request.auth.userId,
-                                referenceId: order.number,
-                            },
-                        })
-                    }
-                }
-                if (order.payment && order.payment.status !== 'CAPTURED') {
-                    await tx.payment.update({
-                        where: { id: order.payment.id },
-                        data: { status: 'CANCELLED' },
-                    })
-                }
-                return tx.order.findUnique({ where: { id: order.id }, include: { items: true, payment: true } })
-            }, { maxWait: 10_000, timeout: 25_000 })
-            if (!cancelled) return response.status(409).json({ success: false, error: { code: 'CANNOT_CANCEL', message: 'Order status changed. Refresh your orders.' } })
-            return response.json({ success: true, data: cancelled, message: 'Order cancelled and reserved stock restored' })
-        } else {
-            for (const item of order.items || []) {
-                const product = findProductById(item.productId) || await findProduct(item.productId)
-                if (product) {
-                    if (item.variantId && Array.isArray(product.variants)) {
-                        const targetVar = product.variants.find((v) => v.id === item.variantId)
-                        if (targetVar) targetVar.stock += item.quantity
-                        product.stock = product.variants
-                            .filter((v) => (v.status || 'ACTIVE') === 'ACTIVE')
-                            .reduce((sum, v) => sum + Number(v.stock || 0), 0)
-                    } else {
-                        product.stock += item.quantity
-                    }
-                }
-            }
-        }
-
-        const updated = await dbUpdateOrderStatus(order.id, 'CANCELLED', { note: 'Cancelled by customer' })
+        const updated = await closeOrder(order, {
+            status: 'CANCELLED', actorId: request.auth.userId, note: 'Cancelled by customer',
+        })
         response.json({ success: true, data: updated, message: 'Order cancelled and reserved stock restored' })
     } catch (error) {
         next(error)

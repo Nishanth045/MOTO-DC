@@ -6,6 +6,7 @@ import { requireCustomer } from '../middleware/auth.js'
 import { getPrisma } from '../data/prisma.js'
 import { dbCreatePayment, dbFindOrder, dbUpdateOrderStatus } from '../services/db.service.js'
 import {
+  checkCapture,
   createRazorpayOrder,
   getRazorpayConfig,
   verifyRazorpayPaymentSignature,
@@ -48,6 +49,17 @@ router.post('/razorpay/order', requireCustomer, async (request, response, next) 
       return response.status(409).json({ success: false, error: { code: 'ALREADY_PAID', message: 'Order payment is no longer pending' } })
     }
 
+    const config = getRazorpayConfig()
+    if (!config.razorpayEnabled) {
+      return response.status(503).json({ success: false, error: { code: 'PAYMENT_GATEWAY_NOT_CONFIGURED', message: 'Online payments are unavailable.' } })
+    }
+    if (order.payment?.providerOrderId) {
+      return response.json({ success: true, data: {
+        orderId: order.id, orderNumber: order.number, keyId: config.keyId,
+        razorpayOrderId: order.payment.providerOrderId, amount: order.total * 100,
+        amountInr: order.total, currency: order.currency,
+      } })
+    }
     const rzp = await createRazorpayOrder({
       orderId: order.id,
       orderNumber: order.number,
@@ -107,25 +119,21 @@ router.post('/razorpay/verify', requireCustomer, async (request, response, next)
       })
     }
 
-    if (
-      ['PAID', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) ||
-      (order.payment?.status === 'CAPTURED' && order.payment?.providerPaymentId === razorpay_payment_id)
-    ) {
-      return response.json({
-        success: true,
-        alreadyVerified: true,
-        data: { order, payment: order.payment },
-        message: 'Payment already verified',
-      })
-    }
-
-    if (order.payment?.providerOrderId && order.payment.providerOrderId !== razorpay_order_id) {
-      return response.status(400).json({ success: false, error: { code: 'ORDER_MISMATCH', message: 'Razorpay order ID does not match order record' } })
-    }
-
     const valid = verifyRazorpayPaymentSignature({ razorpay_order_id, razorpay_payment_id, razorpay_signature })
     if (!valid) {
       return response.status(400).json({ success: false, error: { code: 'INVALID_PAYMENT_SIGNATURE', message: 'Payment signature verification failed' } })
+    }
+
+    if (!order.payment?.providerOrderId || order.payment.providerOrderId !== razorpay_order_id) {
+      return response.status(400).json({ success: false, error: { code: 'ORDER_MISMATCH', message: 'Payment order does not match checkout.' } })
+    }
+    if (order.payment.status === 'CAPTURED' && order.payment.providerPaymentId === razorpay_payment_id) {
+      return response.json({ success: true, alreadyVerified: true, data: { order, payment: order.payment } })
+    }
+    if (order.status !== 'PAYMENT_PENDING' || !await checkCapture(order, razorpay_payment_id)) {
+      return response.status(409).json({ success: false, error: {
+        code: 'CAPTURE_PENDING', message: 'Payment is not confirmed yet. Check My Orders before retrying.',
+      } })
     }
 
     const now = new Date()
@@ -133,27 +141,15 @@ router.post('/razorpay/verify', requireCustomer, async (request, response, next)
     if (prisma) {
       const result = await prisma.$transaction(async (tx) => {
         const freshOrder = await tx.order.findUnique({ where: { id: order.id }, include: { payment: true } })
-        if (!freshOrder || freshOrder.status !== 'PAYMENT_PENDING') {
+        if (freshOrder?.payment?.status === 'CAPTURED' && freshOrder.payment.providerPaymentId === razorpay_payment_id) {
           return { alreadyHandled: true, order: freshOrder, payment: freshOrder?.payment || null }
         }
-        const payment = await tx.payment.upsert({
-          where: { orderId: order.id },
-          create: {
-            id: freshOrder.payment?.id || `pay_${crypto.randomUUID()}`,
-            provider: 'RAZORPAY',
-            providerOrderId: razorpay_order_id,
-            providerPaymentId: razorpay_payment_id,
-            method: 'RAZORPAY',
-            reference: razorpay_payment_id,
-            signature: razorpay_signature,
-            status: 'CAPTURED',
-            amount: freshOrder.total,
-            currency: freshOrder.currency || 'INR',
-            paidAt: now,
-            verifiedAt: now,
-            orderId: freshOrder.id,
-          },
-          update: {
+        if (freshOrder?.status !== 'PAYMENT_PENDING' || freshOrder.payment?.providerOrderId !== razorpay_order_id) {
+          throw Object.assign(new Error('Order has changed. Refresh your orders.'), { statusCode: 409, code: 'ORDER_CHANGED' })
+        }
+        const payment = await tx.payment.update({
+          where: { id: freshOrder.payment.id, providerOrderId: razorpay_order_id },
+          data: {
             provider: 'RAZORPAY',
             providerOrderId: razorpay_order_id,
             providerPaymentId: razorpay_payment_id,
@@ -167,7 +163,7 @@ router.post('/razorpay/verify', requireCustomer, async (request, response, next)
         })
         const history = Array.isArray(freshOrder.statusHistory) ? freshOrder.statusHistory : []
         const updatedOrder = await tx.order.update({
-          where: { id: freshOrder.id },
+          where: { id: freshOrder.id, status: 'PAYMENT_PENDING' },
           data: {
             status: 'PAID',
             statusHistory: [
@@ -249,6 +245,11 @@ router.post('/razorpay/webhook', async (request, response, next) => {
 
       if (paymentRow) {
         if (eventName === 'payment.captured' || eventName === 'order.paid') {
+          if (!paymentEntity?.id || paymentEntity.status !== 'captured' ||
+              paymentEntity.amount !== paymentRow.amount * 100 || paymentEntity.currency !== paymentRow.currency ||
+              paymentEntity.order_id !== paymentRow.providerOrderId) {
+            return response.status(400).json({ success: false, error: { code: 'PAYMENT_MISMATCH', message: 'Payment details do not match the order.' } })
+          }
           if (paymentRow.status === 'CAPTURED') {
             return response.json({ success: true, received: true, duplicate: true })
           }
@@ -257,7 +258,7 @@ router.post('/razorpay/webhook', async (request, response, next) => {
               where: { id: paymentRow.id },
               include: { order: true },
             })
-            if (!freshPay || freshPay.status === 'CAPTURED') return
+            if (!freshPay || freshPay.status === 'CAPTURED' || freshPay.order?.status !== 'PAYMENT_PENDING' || freshPay.providerOrderId !== rzpOrderId) return
             await tx.payment.update({
               where: { id: freshPay.id },
               data: {
@@ -273,7 +274,7 @@ router.post('/razorpay/webhook', async (request, response, next) => {
             if (freshPay.order?.status === 'PAYMENT_PENDING') {
               const history = Array.isArray(freshPay.order.statusHistory) ? freshPay.order.statusHistory : []
               await tx.order.update({
-                where: { id: freshPay.orderId },
+                where: { id: freshPay.orderId, status: 'PAYMENT_PENDING' },
                 data: {
                   status: 'PAID',
                   statusHistory: [
@@ -286,8 +287,8 @@ router.post('/razorpay/webhook', async (request, response, next) => {
           }, { maxWait: 10_000, timeout: 25_000 })
         } else if (eventName === 'payment.failed') {
           if (paymentRow.order?.status === 'PAYMENT_PENDING' && paymentRow.status !== 'CAPTURED') {
-            await prisma.payment.update({
-              where: { id: paymentRow.id },
+            await prisma.payment.updateMany({
+              where: { id: paymentRow.id, status: 'CREATED' },
               data: { status: 'FAILED', rawPayload: event },
             })
           }

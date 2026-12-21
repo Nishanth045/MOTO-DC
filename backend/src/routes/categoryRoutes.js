@@ -13,7 +13,7 @@ router.get('/', async (_request, response, next) => {
         include: {
           _count: {
             select: {
-              products: { where: { isDeleted: false } },
+              products: { where: { isDeleted: false, status: 'ACTIVE' } },
             },
           },
         },
@@ -59,7 +59,7 @@ router.get('/:slug', async (request, response, next) => {
       const category = await prisma.category.findFirst({
         where: { OR: [{ slug }, { id: request.params.slug }] },
         include: {
-          _count: { select: { products: { where: { isDeleted: false } } } },
+          _count: { select: { products: { where: { isDeleted: false, status: 'ACTIVE' } } } },
         },
       })
       if (!category) {
