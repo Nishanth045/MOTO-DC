@@ -1,3 +1,4 @@
+import { loadCheckout } from './lib/razorpay.js'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { Routes, Route, useNavigate, Link, useLocation, Navigate } from 'react-router-dom'
 import {
@@ -304,6 +305,7 @@ function App() {
   const [catalog, setCatalog] = useState([])
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState('')
+  const [catalogRetry, setCatalogRetry] = useState(0)
   const [cartLoading, setCartLoading] = useState(false)
   const [cartOpen, setCartOpen] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState(null)
@@ -317,7 +319,9 @@ function App() {
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [otp, setOtp] = useState('')
   const [otpSent, setOtpSent] = useState(false)
   const [otpTarget, setOtpTarget] = useState('')
@@ -452,6 +456,8 @@ function App() {
   useEffect(() => {
     let cancelled = false
     if (isAdminRoute) return
+    setCatalogLoading(true)
+    setCatalogError('')
     getProducts({ limit: 40 })
       .then((items) => {
         if (cancelled) return
@@ -488,7 +494,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [isAdminRoute])
+  }, [isAdminRoute, catalogRetry])
 
   // Load persisted Cart, Wishlist & Saved Addresses when authenticated
   useEffect(() => {
@@ -673,7 +679,9 @@ function App() {
     setOtpSent(false)
     setOtpTarget('')
     setPassword('')
+    setConfirmPassword('')
     setNewPassword('')
+    setConfirmNewPassword('')
     setAuthOpen(true)
   }
 
@@ -687,6 +695,9 @@ function App() {
       localStorage.setItem('moto-dc-refresh-token', authData.refreshToken)
     }
     setPassword('')
+    setConfirmPassword('')
+    setNewPassword('')
+    setConfirmNewPassword('')
     setAccount(authData.user)
     setAuthOpen(false)
     window.dispatchEvent(new CustomEvent('motodc:auth-changed', { detail: { account: authData.user } }))
@@ -723,6 +734,10 @@ function App() {
 
   const submitPasswordAuth = async (event) => {
     event.preventDefault()
+    if (authMode === 'signup' && password !== confirmPassword) {
+      setAuthError('Passwords do not match. Please enter the same password in both fields.')
+      return
+    }
     setAuthLoading(true)
     setAuthError('')
     try {
@@ -763,6 +778,10 @@ function App() {
 
   const submitPasswordReset = async (event) => {
     event.preventDefault()
+    if (newPassword !== confirmNewPassword) {
+      setAuthError('Passwords do not match. Please confirm your new password.')
+      return
+    }
     setAuthLoading(true)
     setAuthError('')
     try {
@@ -772,6 +791,7 @@ function App() {
       setAuthStep('identifier')
       setOtp('')
       setNewPassword('')
+      setConfirmNewPassword('')
       setToast('Password reset successful. Sign in with your new password.')
       window.setTimeout(() => setToast(''), 4000)
     } catch (error) {
@@ -1083,7 +1103,7 @@ function App() {
       const preview = await previewOrder(details)
       if (!preview?.quote) throw new Error('Please refresh your cart and try again.')
       setConfirmedOrder(null)
-      setPaymentMethod('COD')
+      setPaymentMethod(paymentConfig.codEnabled === false ? 'RAZORPAY' : 'COD')
       setPaymentOpen({ ...preview, details, idempotencyKey })
     } catch (error) {
       setToast(error.message || 'Checkout could not be completed')
@@ -1111,22 +1131,30 @@ function App() {
           setConfirmedOrder(completed)
         }
         setPaymentOpen(false)
+        setPaymentLoading(false)
         window.dispatchEvent(new CustomEvent('motodc:order-updated', { detail: completed }))
         return
       }
 
       if (!paymentConfig.razorpayEnabled) throw new Error('Online payments are unavailable.')
-      const rzpOrder = await createRazorpayOrder(paymentOpen.id)
-      if (!window.Razorpay) {
-        throw new Error('Razorpay Checkout SDK failed to load. Please refresh or use Cash on Delivery.')
+      const Checkout = await loadCheckout()
+      const pending = paymentOpen.quote
+        ? await createOrder({ ...paymentOpen.details, method: 'RAZORPAY', quote: paymentOpen.quote }, paymentOpen.idempotencyKey)
+        : paymentOpen
+      if (pending?.status !== 'PAYMENT_PENDING') throw new Error('Check the current payment status in My Orders.')
+      if (paymentOpen.quote) {
+        setCart([])
+        setCouponCode('')
+        setPaymentOpen(pending)
       }
-
-      const rzp = new window.Razorpay({
+      const rzpOrder = await createRazorpayOrder(pending.id)
+      setPaymentOpen({ ...pending, onlineStarted: true })
+      const rzp = new Checkout({
         key: rzpOrder.keyId,
         amount: rzpOrder.amount,
         currency: rzpOrder.currency,
         name: 'Moto DC Pitshop',
-        description: `Order ${paymentOpen.number}`,
+        description: `Order ${pending.number}`,
         order_id: rzpOrder.razorpayOrderId,
         prefill: {
           name: account?.name || '',
@@ -1137,15 +1165,15 @@ function App() {
         handler: async (rzpResponse) => {
           try {
             const verified = await verifyRazorpayPayment({
-              orderId: paymentOpen.id,
+              orderId: pending.id,
               razorpay_order_id: rzpResponse.razorpay_order_id,
               razorpay_payment_id: rzpResponse.razorpay_payment_id,
               razorpay_signature: rzpResponse.razorpay_signature,
             })
-            const completed = verified?.order || paymentOpen
-            setConfirmedOrder(completed)
+            const completed = verified?.order
+            if (completed?.payment?.status !== 'CAPTURED') throw new Error('Check payment status in My Orders before retrying.')
+            if (cartOpen) setConfirmedOrder(completed)
             setPaymentOpen(false)
-            setCart([])
             window.dispatchEvent(new CustomEvent('motodc:order-updated', { detail: completed }))
           } catch (verifyErr) {
             setPaymentError(verifyErr.message || 'Signature verification failed')
@@ -1155,14 +1183,13 @@ function App() {
         },
         modal: {
           ondismiss: () => {
-            setPaymentError('Checkout window closed before payment completed. You can retry Razorpay or switch to Cash on Delivery.')
+            setPaymentError('Checkout closed. Check My Orders before retrying payment.')
             setPaymentLoading(false)
           },
         },
       })
       rzp.on('payment.failed', (resp) => {
         setPaymentError(resp?.error?.description || 'Payment failed in Razorpay Checkout')
-        setPaymentLoading(false)
       })
       rzp.open()
     } catch (error) {
@@ -1745,6 +1772,7 @@ function App() {
                   {catalogError && (
                     <p className="catalog-status catalog-status-error" role="alert">
                       {catalogError}
+                      {' '}<button type="button" className="btn btn-outline" onClick={() => setCatalogRetry((count) => count + 1)}>Try again</button>
                     </p>
                   )}
 
@@ -2616,7 +2644,22 @@ function App() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="New password (8+ chars, upper, lower, number)"
+                    aria-label="New password"
                     autoComplete="new-password"
+                    minLength={8}
+                    maxLength={128}
+                    required
+                    style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', padding: '0.8rem', borderRadius: '6px', color: '#142D4E' }}
+                  />
+                  <input
+                    type="password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                    aria-label="Confirm new password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    maxLength={128}
                     required
                     style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', padding: '0.8rem', borderRadius: '6px', color: '#142D4E' }}
                   />
@@ -2729,9 +2772,26 @@ function App() {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={authMode === 'signup' ? 'Password (8+ chars, upper, lower, number)' : 'Password'}
                       autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
+                      aria-label="Password"
+                      minLength={authMode === 'signup' ? 8 : undefined}
+                      maxLength={128}
                       required
                       style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', padding: '0.85rem', borderRadius: '6px', color: '#142D4E' }}
                     />
+                    {authMode === 'signup' && (
+                      <input
+                        type="password"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Confirm password"
+                        aria-label="Confirm password"
+                        autoComplete="new-password"
+                        minLength={8}
+                        maxLength={128}
+                        required
+                        style={{ background: '#F1F5F9', border: '1px solid #CBD5E1', padding: '0.85rem', borderRadius: '6px', color: '#142D4E' }}
+                      />
+                    )}
                     <button className="button button-primary" type="submit" disabled={authLoading}>
                       {authLoading ? 'Please wait...' : authMode === 'signup' ? 'Send verification code' : 'Sign In'} <ArrowRight size={15} />
                     </button>
@@ -3205,7 +3265,7 @@ function App() {
               </button>
             </div>
 
-            <div
+            <div className="checkout-summary"
               style={{
                 background: '#F1F5F9',
                 border: '1px solid #CBD5E1',
@@ -3263,7 +3323,7 @@ function App() {
               className="payment-method-grid"
               style={{
                 display: 'grid',
-                gridTemplateColumns: paymentConfig.razorpayEnabled && !paymentOpen.quote ? '1fr 1fr' : '1fr',
+                gridTemplateColumns: paymentConfig.razorpayEnabled && paymentConfig.codEnabled && !paymentOpen.onlineStarted ? '1fr 1fr' : '1fr',
                 gap: '0.85rem',
                 marginBottom: '1rem',
               }}
@@ -3275,7 +3335,7 @@ function App() {
                   icon: <CreditCard size={18} />,
                 },
                 { id: 'COD', label: 'Cash on Delivery', icon: <Banknote size={18} /> },
-              ].filter((m) => m.id === 'COD' || (paymentConfig.razorpayEnabled && !paymentOpen.quote)).map((m) => (
+              ].filter((m) => m.id === 'COD' ? paymentConfig.codEnabled && !paymentOpen.onlineStarted && !paymentOpen.payment?.providerOrderId : paymentConfig.razorpayEnabled).map((m) => (
                 <button
                   key={m.id}
                   type="button"

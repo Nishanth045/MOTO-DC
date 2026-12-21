@@ -662,10 +662,11 @@ test('bikes and categories endpoints return catalog metadata cleanly', async () 
 
 test('password recovery requests OTP and resets customer password securely', async () => {
     const email = 'reset-rider@example.com'
-    await signup({
+    const signedUp = await signup({
         method: 'POST',
         body: JSON.stringify({ name: 'Reset Rider', email, password: 'InitialPass1' }),
     })
+    const originalSession = (await signedUp.json()).data
 
     const forgotRes = await request('/api/v1/auth/forgot-password', {
         method: 'POST',
@@ -677,11 +678,35 @@ test('password recovery requests OTP and resets customer password securely', asy
     const resetOtp = getCapturedTestOtp(`reset:${email}`)
     assert.match(resetOtp, /^\d{6}$/)
 
+    const weakReset = await request('/api/v1/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, code: resetOtp, newPassword: 'short' }),
+    })
+    assert.equal(weakReset.status, 400)
+
+    const wrongCodeReset = await request('/api/v1/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, code: resetOtp === '111111' ? '222222' : '111111', newPassword: 'UpdatedPass9' }),
+    })
+    assert.equal(wrongCodeReset.status, 400)
+
     const resetRes = await request('/api/v1/auth/reset-password', {
         method: 'POST',
         body: JSON.stringify({ email, code: resetOtp, newPassword: 'UpdatedPass9' }),
     })
     assert.equal(resetRes.status, 200)
+
+    const reusedCode = await request('/api/v1/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, code: resetOtp, newPassword: 'AnotherPass9' }),
+    })
+    assert.equal(reusedCode.status, 400)
+
+    const oldRefresh = await request('/api/v1/auth/refresh', {
+        method: 'POST',
+        body: JSON.stringify({ refreshToken: originalSession.refreshToken }),
+    })
+    assert.equal(oldRefresh.status, 401)
 
     const oldLogin = await request('/api/v1/auth/login', {
         method: 'POST',
@@ -694,6 +719,32 @@ test('password recovery requests OTP and resets customer password securely', asy
         body: JSON.stringify({ email, password: 'UpdatedPass9' }),
     })
     assert.equal(newLogin.status, 200)
+})
+
+test('password sign-in preserves spaces and Unicode and requires an exact password match', async () => {
+    const email = 'exact-password@example.com'
+    const password = ' Long தமிழ் Pass9! '
+    const registration = await signup({
+        method: 'POST',
+        body: JSON.stringify({ name: 'Password Test', email, password }),
+    })
+    assert.equal(registration.status, 201)
+    const saved = users.get(`email:${email}`)
+    assert.ok(saved.passwordHash)
+    assert.notEqual(saved.passwordHash, password)
+    for (const candidate of [password.trim(), password.replace('Pass', 'pass'), 'WrongPassword9']) {
+        const response = await request('/api/v1/auth/login', {
+            method: 'POST', body: JSON.stringify({ email, password: candidate }),
+        })
+        assert.equal(response.status, 401)
+    }
+    const response = await request('/api/v1/auth/login', {
+        method: 'POST', body: JSON.stringify({ email, password }),
+    })
+    assert.equal(response.status, 200)
+    const payload = await response.json()
+    assert.equal('password' in payload.data.user, false)
+    assert.equal('passwordHash' in payload.data.user, false)
 })
 
 test('checkout honors Idempotency-Key and rejects simulated online payments in strict mode', async () => {
@@ -748,7 +799,29 @@ test('checkout honors Idempotency-Key and rejects simulated online payments in s
     }
 })
 
-test('Razorpay payment signature verification and webhook HMAC validation reject tampering and accept valid HMAC', async () => {
+// Exercise the server's provider order binding and capture check without transferring money.
+async function mockGateway(t, order, headers, orderId, paymentId) {
+    const original = globalThis.fetch
+    const saved = { RAZORPAY_KEY_ID: env.RAZORPAY_KEY_ID, RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET }
+    Object.assign(env, { RAZORPAY_KEY_ID: 'rzp_test_fixture', RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET || 'local-fixture' })
+    t.after(() => Object.assign(env, saved))
+    const captured = { id: paymentId, order_id: orderId, amount: order.total * 100, currency: 'INR', captured: true, status: 'captured' }
+    t.mock.method(globalThis, 'fetch', async (url, init) => {
+        if (String(url).startsWith(baseUrl + '/')) return original(url, init)
+        if (url === 'https://api.razorpay.com/v1/orders') {
+            assert.equal(JSON.parse(init.body).amount, captured.amount)
+            return Response.json({ id: orderId, amount: captured.amount, currency: 'INR' })
+        }
+        assert.equal(url, 'https://api.razorpay.com/v1/payments/' + paymentId)
+        return Response.json(captured)
+    })
+    const create = () => request('/api/v1/payments/razorpay/order', { method: 'POST', headers, body: JSON.stringify({ orderId: order.id }) })
+    assert.equal((await create()).status, 201)
+    assert.equal((await create()).status, 200)
+    return captured
+}
+
+test('Razorpay payment signature verification and webhook HMAC validation reject tampering and accept valid HMAC', async (t) => {
     const prevKeySecret = env.RAZORPAY_KEY_SECRET
     const prevWebhookSecret = env.RAZORPAY_WEBHOOK_SECRET
     env.RAZORPAY_KEY_SECRET = 'test_rzp_key_secret_123456'
@@ -788,6 +861,17 @@ test('Razorpay payment signature verification and webhook HMAC validation reject
             .update(`${rzpOrderId}|${rzpPaymentId}`)
             .digest('hex')
 
+        const fixture = await mockGateway(t, order, headers, rzpOrderId, rzpPaymentId)
+        const verify = () => request('/api/v1/payments/razorpay/verify', {
+            method: 'POST', headers, body: JSON.stringify({ orderId: order.id, razorpay_order_id: rzpOrderId,
+                razorpay_payment_id: rzpPaymentId, razorpay_signature: validSig }),
+        })
+        fixture.amount++
+        assert.equal((await verify()).status, 409)
+        fixture.amount--
+        fixture.captured = false
+        assert.equal((await verify()).status, 409)
+        fixture.captured = true
         const goodVerify = await request('/api/v1/payments/razorpay/verify', {
             method: 'POST',
             headers,
@@ -917,7 +1001,7 @@ test('OTP lifecycle enforces incorrect, expired, reused, delivery failure, retry
     assert.equal(nonAdmin.status, 401)
 })
 
-test('checkout calculates server totals, supports cancellation stock recovery, idempotent verify, and isolates orders across customers', async () => {
+test('checkout calculates server totals, supports cancellation stock recovery, idempotent verify, and isolates orders across customers', async (t) => {
     const prevSecret = env.RAZORPAY_KEY_SECRET
     env.RAZORPAY_KEY_SECRET = 'test_secret_iso_123456'
     try {
@@ -954,6 +1038,7 @@ test('checkout calculates server totals, supports cancellation stock recovery, i
 
         const rzpOrd = 'order_IsoVerify01'
         const rzpPay = 'pay_IsoVerify01'
+        await mockGateway(t, order, ownerHeaders, rzpOrd, rzpPay)
         const sig = crypto.createHmac('sha256', env.RAZORPAY_KEY_SECRET).update(`${rzpOrd}|${rzpPay}`).digest('hex')
         const v1 = await request('/api/v1/payments/razorpay/verify', {
             method: 'POST',
@@ -2183,3 +2268,33 @@ test('admin coupons, store settings taxRatePercent, order status filtering, and 
 
 test.after(() => server.close())
 
+
+test('admin cancellation restores stock once and closes the COD payment', async () => {
+    const admin = await verifiedAdminHeaders()
+    const session = await customerSession('cancel-once@example.com')
+    const headers = { authorization: 'Bearer ' + session.accessToken }
+    const product = products.find(p => p.id === 'prod-led-indicators')
+    const before = product.stock
+    const post = async (path, data) => request('/api/v1/' + path, {
+        method: 'POST', headers, body: JSON.stringify(data),
+    })
+    const address = (await (await post('addresses', {
+        name: 'Test Rider', line1: 'Example Road', phone: '9000000000', city: 'Chennai', state: 'Tamil Nadu', postalCode: '600001',
+    })).json()).data
+    await post('cart/items', { productId: product.id, quantity: 1 })
+    const details = { addressId: address.id }
+    const preview = (await (await post('orders/preview', details)).json()).data
+    const order = (await (await post('orders', { ...details, quote: preview.quote, method: 'COD', idempotencyKey: crypto.randomUUID() })).json()).data
+    const update = (status, auth = admin) => request('/api/v1/admin/orders/' + order.id + '/status', {
+        method: 'PUT', headers: auth, body: JSON.stringify({ status }),
+    })
+    assert.equal(product.stock, before - 1)
+    assert.equal((await update('CANCELLED', headers)).status, 403)
+    assert.equal((await update('REFUNDED')).status, 409)
+    const cancelled = await update('CANCELLED')
+    assert.equal(cancelled.status, 200)
+    assert.equal((await cancelled.json()).data.payment.status, 'CANCELLED')
+    assert.equal((await update('CANCELLED')).status, 409)
+    assert.equal((await update('SHIPPED')).status, 409)
+    assert.equal(product.stock, before)
+})

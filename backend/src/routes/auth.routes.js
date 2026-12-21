@@ -247,13 +247,14 @@ router.post('/email-otp/verify', async (request, response) => {
 
 // ─── Token Rotation & Logout ──────────────────────────────────────────────────
 
-router.post('/refresh', async (request, response) => {
+router.post('/refresh', async (request, response, next) => {
     const parsed = refreshSchema.safeParse(request.body)
     if (!parsed.success) return invalidRequest(response, 'Refresh token is required')
     try {
         const data = await rotateRefreshToken(parsed.data.refreshToken)
         response.json({ success: true, data })
-    } catch {
+    } catch (error) {
+        if (error.statusCode !== 401) return next(error)
         response.status(401).json({
             success: false,
             error: { code: 'INVALID_REFRESH_TOKEN', message: 'Refresh token is invalid or expired' },

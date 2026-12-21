@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useRef, useState, useEffect, useCallback } from 'react'
 import {
   Search,
   Eye,
@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Truck,
 } from 'lucide-react'
+import './orders.css'
 import AdminLayout from './AdminLayout'
 import { ordersApi, unwrapApiData } from '../../services/api'
 
@@ -37,6 +38,9 @@ function getOrderAddress(order) {
 }
 
 export default function AdminOrders() {
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const requestId = useRef(0)
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -57,27 +61,34 @@ export default function AdminOrders() {
   }
 
   const loadOrders = useCallback(async () => {
+    const id = ++requestId.current
     setLoading(true)
     setError('')
     try {
       const res = unwrapApiData(await ordersApi.getAll({
-        limit: 100,
+        page, limit: 25,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         search: search.trim() || undefined,
       }))
       const items = Array.isArray(res?.items) ? res.items : Array.isArray(res) ? res : []
+      if (id !== requestId.current) return
+      const pages = Math.max(1, res?.totalPages || 1)
+      setTotalPages(pages)
+      if (page > pages) setPage(pages)
       setOrders(items)
     } catch (err) {
-      console.error('Failed to load admin orders', err)
+      if (id !== requestId.current) return
+      setOrders([])
       setError(err.message || 'Unable to load orders')
     } finally {
-      setLoading(false)
+      if (id === requestId.current) setLoading(false)
     }
-  }, [statusFilter, search])
+  }, [statusFilter, search, page])
 
   useEffect(() => {
-    loadOrders()
-  }, [loadOrders])
+    const timer = setTimeout(loadOrders, search.trim() ? 250 : 0)
+    return () => { clearTimeout(timer); requestId.current += 1 }
+  }, [loadOrders, search])
 
   async function handleOpenDetail(ord) {
     setSelectedOrder(ord)
@@ -98,6 +109,7 @@ export default function AdminOrders() {
   }
 
   async function handleUpdateStatus(orderId, nextStatus) {
+    if (nextStatus === 'CANCELLED' && !window.confirm('Cancel this order and return reserved items to stock?')) return
     setSaving(true)
     try {
       const updated = unwrapApiData(await ordersApi.updateStatus(orderId, nextStatus, {
@@ -106,7 +118,7 @@ export default function AdminOrders() {
         note: statusNote.trim() || undefined,
       }))
       if (updated) {
-        setSelectedOrder(updated)
+        setSelectedOrder(prev => prev?.id === orderId ? { ...prev, ...updated, items: prev.items, user: prev.user } : prev)
       }
       showToast(`Order status updated to ${nextStatus}`)
       await loadOrders()
@@ -255,7 +267,8 @@ export default function AdminOrders() {
               style={{ width: '100%', paddingLeft: '2.3rem' }}
               placeholder="Search by order #, tracking #, customer email..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search orders"
+              onChange={(e) => { setPage(1); setSearch(e.target.value) }}
             />
           </div>
 
@@ -263,7 +276,8 @@ export default function AdminOrders() {
             <select
               className="admin-select"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by order status"
+              onChange={(e) => { setPage(1); setStatusFilter(e.target.value) }}
             >
               <option value="ALL">All Statuses</option>
               <option value="PAYMENT_PENDING">PAYMENT PENDING</option>
@@ -276,7 +290,7 @@ export default function AdminOrders() {
               <option value="REFUNDED">REFUNDED</option>
             </select>
 
-            <button type="button" className="admin-btn admin-btn-secondary" onClick={loadOrders}>
+            <button type="button" className="admin-btn admin-btn-secondary" aria-label="Refresh orders" onClick={loadOrders}>
               <RefreshCw size={15} />
             </button>
           </div>
@@ -286,7 +300,7 @@ export default function AdminOrders() {
       {/* Orders Table */}
       <div className="admin-card">
         <div className="admin-table-container">
-          <table className="admin-table">
+          <table className="admin-table fulfilment-table">
             <thead>
               <tr>
                 <th>Order #</th>
@@ -319,7 +333,7 @@ export default function AdminOrders() {
                   const payMethod = ord.payment?.method || ord.payment?.provider || 'ONLINE'
                   return (
                     <tr key={ord.id}>
-                      <td>
+                      <td data-label="Order">
                         <div className="admin-mono" style={{ fontWeight: 800, color: 'var(--admin-navy)' }}>{ord.number}</div>
                         {ord.trackingNumber && (
                           <div className="admin-mono" style={{ fontSize: '0.7rem', color: 'var(--admin-text-muted)' }}>
@@ -327,32 +341,32 @@ export default function AdminOrders() {
                           </div>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Customer">
                         <div style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>{ord.user?.name || addr.name}</div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--admin-text-muted)' }}>
                           {ord.user?.email || addr.phone}
                         </div>
                       </td>
-                      <td style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
+                      <td data-label="Date" style={{ fontSize: '0.78rem', color: 'var(--admin-text-muted)' }}>
                         {new Date(ord.createdAt).toLocaleDateString('en-IN')}
                       </td>
-                      <td style={{ fontWeight: 800, color: 'var(--admin-navy)' }}>
+                      <td data-label="Amount" style={{ fontWeight: 800, color: 'var(--admin-navy)' }}>
                         ₹{Number(ord.total || 0).toLocaleString('en-IN')}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span className={`badge-status ${String(ord.status || 'PENDING').toLowerCase()}`}>
                           {ord.status || 'PENDING'}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Payment">
                         <span className={`badge-status ${String(payStatus).toLowerCase()}`}>
                           {payStatus}
                         </span>
                       </td>
-                      <td style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                      <td data-label="Method" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
                         {payMethod}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td data-label="" style={{ textAlign: 'right' }}>
                         <button
                           type="button"
                           className="admin-btn admin-btn-secondary"
@@ -371,6 +385,14 @@ export default function AdminOrders() {
         </div>
       </div>
 
+      {totalPages > 1 && (
+        <nav aria-label="Orders" className="order-pages">
+          <button className="admin-btn admin-btn-secondary" disabled={page === 1 || loading} onClick={() => setPage(page - 1)}>Previous</button>
+          <span>Page {page} of {totalPages}</span>
+          <button className="admin-btn admin-btn-secondary" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)}>Next</button>
+        </nav>
+      )}
+
       {/* Order Detail Modal */}
       {detailModalOpen && selectedOrder && (() => {
         const addr = getOrderAddress(selectedOrder)
@@ -380,7 +402,7 @@ export default function AdminOrders() {
         return (
           <div className="admin-modal-backdrop">
             <div
-              className="admin-modal-dialog"
+              className="admin-modal-dialog order-detail"
               style={{
                 maxWidth: 760,
                 maxHeight: '90vh',
@@ -417,18 +439,14 @@ export default function AdminOrders() {
                     <select
                       className="admin-select"
                       style={{ marginLeft: 8, padding: '6px 10px', fontSize: '0.82rem' }}
+                      aria-label="Order status"
                       value={selectedOrder.status}
-                      disabled={saving}
+                      disabled={saving || ['CANCELLED', 'REFUNDED'].includes(selectedOrder.status)}
                       onChange={(e) => handleUpdateStatus(selectedOrder.id, e.target.value)}
                     >
-                      <option value="PAYMENT_PENDING">PAYMENT_PENDING</option>
-                      <option value="PAID">PAID</option>
-                      <option value="CONFIRMED">CONFIRMED</option>
-                      <option value="PROCESSING">PROCESSING</option>
-                      <option value="SHIPPED">SHIPPED</option>
-                      <option value="DELIVERED">DELIVERED</option>
-                      <option value="CANCELLED">CANCELLED</option>
-                      <option value="REFUNDED">REFUNDED</option>
+                      {[...new Set([selectedOrder.status, ...(selectedOrder.status === 'PAYMENT_PENDING' ? [] : ['CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED']),
+                        ...(['PAYMENT_PENDING', 'CONFIRMED', 'PROCESSING'].includes(selectedOrder.status) && payStatus !== 'CAPTURED' ? ['CANCELLED'] : [])
+                      ])].map(status => <option key={status} value={status}>{status}</option>)}
                     </select>
                   </div>
 
@@ -460,7 +478,7 @@ export default function AdminOrders() {
                     value={statusNote}
                     onChange={(e) => setStatusNote(e.target.value)}
                   />
-                  <button type="submit" className="admin-btn admin-btn-secondary" disabled={saving} style={{ fontSize: '0.78rem' }}>
+                  <button type="submit" className="admin-btn admin-btn-secondary" disabled={saving || ['CANCELLED', 'REFUNDED'].includes(selectedOrder.status)} style={{ fontSize: '0.78rem' }}>
                     <Truck size={14} /> Save Tracking
                   </button>
                 </div>
@@ -498,7 +516,7 @@ export default function AdminOrders() {
                 Ordered Items ({items.length})
               </h4>
               <div className="admin-table-container">
-                <table className="admin-table">
+                <table className="admin-table fulfilment-table">
                   <thead>
                     <tr>
                       <th>Product</th>
@@ -510,7 +528,7 @@ export default function AdminOrders() {
                   <tbody>
                     {items.map((item, idx) => (
                       <tr key={item.id || idx}>
-                        <td style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>
+                        <td data-label="Product" style={{ fontWeight: 600, color: 'var(--admin-navy)' }}>
                           {item.product?.name || item.productId}
                           {(item.variantLabel || item.variant?.label) && (
                             <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--admin-text-muted)' }}>
@@ -519,9 +537,9 @@ export default function AdminOrders() {
                             </span>
                           )}
                         </td>
-                        <td>{item.quantity}</td>
-                        <td>₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-navy)' }}>
+                        <td data-label="Quantity">{item.quantity}</td>
+                        <td data-label="Unit price">₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
+                        <td data-label="Subtotal" style={{ textAlign: 'right', fontWeight: 700, color: 'var(--admin-navy)' }}>
                           ₹{(Number(item.unitPrice || 0) * Number(item.quantity || 1)).toLocaleString('en-IN')}
                         </td>
                       </tr>
