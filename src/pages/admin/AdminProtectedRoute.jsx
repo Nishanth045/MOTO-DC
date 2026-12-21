@@ -17,10 +17,13 @@ import { adminGetMe, clearAdminSession, getStoredAccount, getAdminToken } from '
 export default function AdminProtectedRoute({ children }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const [status, setStatus] = useState('checking') // 'checking' | 'ok' | 'denied' | 'redirect'
+  const [status, setStatus] = useState('checking')
+  const [retryCount, setRetryCount] = useState(0)
   const [deniedUser, setDeniedUser] = useState(null)
 
   useEffect(() => {
+    let cancelled = false
+    setStatus('checking')
     const token = getAdminToken()
     const stored = getStoredAccount()
 
@@ -40,6 +43,7 @@ export default function AdminProtectedRoute({ children }) {
     // 3. Server-side verification (never trust client claims alone)
     adminGetMe()
       .then((result) => {
+        if (cancelled) return
         const role = result?.data?.role
         if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
           setStatus('ok')
@@ -49,17 +53,34 @@ export default function AdminProtectedRoute({ children }) {
         }
       })
       .catch((err) => {
+        if (cancelled) return
         // If 403 Forbidden: user is authenticated but not authorized
         if (err.status === 403 || err.code === 'FORBIDDEN') {
           setDeniedUser(stored || { email: 'Customer Account', role: 'CUSTOMER' })
           setStatus('denied')
-        } else {
+        } else if (err.status === 401) {
           // Token expired or invalid
           clearAdminSession()
           setStatus('redirect')
+        } else {
+          setStatus('unavailable')
         }
       })
-  }, [location.pathname])
+    return () => { cancelled = true }
+  }, [location.pathname, retryCount])
+
+  if (status === 'unavailable') {
+    return (
+      <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '24px', background: '#f8fafc', color: '#1e293b' }}>
+        <section role="alert" style={{ maxWidth: '440px', textAlign: 'center' }}>
+          <h1>Store connection interrupted</h1>
+          <p>The server is taking longer to respond. Your sign-in has been kept. Try again to open your dashboard.</p>
+          <button type="button" className="btn btn-primary" onClick={() => setRetryCount((count) => count + 1)}>Try again</button>
+          <p><Link to="/">Back to store</Link></p>
+        </section>
+      </main>
+    )
+  }
 
   if (status === 'checking') {
     return (

@@ -6,6 +6,7 @@
  */
 
 import { API_ORIGIN } from './apiOrigin.js'
+import { storeFetch } from './storeFetch.js'
 
 const API = API_ORIGIN
 
@@ -45,7 +46,7 @@ export function isAdminLoggedIn() {
 
 async function adminRequest(path, options = {}) {
     const token = getAdminToken()
-    const res = await fetch(`${API}${path}`, {
+    const res = await storeFetch(`${API}${path}`, {
         ...options,
         headers: {
             'Content-Type': 'application/json',

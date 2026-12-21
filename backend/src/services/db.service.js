@@ -620,7 +620,7 @@ export async function dbGetProducts({
         .filter((product) => !product.isDeleted)
         .map(normalizeMemProduct)
         .filter((product) => {
-            const matchStatus = !status || status === 'ALL' || (product.status || 'ACTIVE') === status
+            const matchStatus = status === 'ALL' || (product.status || 'ACTIVE') === (status || 'ACTIVE')
             const matchCat = !category || product.category === category || product.categoryId === category
             const matchProductBrand = !productBrand || String(product.brand || '').toLowerCase().includes(String(productBrand).trim().toLowerCase())
             const matchVariantFilters = matchesProductFilters(product, {
@@ -1443,6 +1443,7 @@ export async function dbGetOrders({ page, limit, status, search } = {}) {
             where.OR = [
                 { number: { contains: search, mode: 'insensitive' } },
                 { shippingName: { contains: search, mode: 'insensitive' } },
+                { trackingNumber: { contains: search, mode: 'insensitive' } },
                 { user: { email: { contains: search, mode: 'insensitive' } } },
             ]
         }
@@ -1471,7 +1472,7 @@ export async function dbGetOrders({ page, limit, status, search } = {}) {
     if (status && status !== 'ALL') all = all.filter((o) => o.status === status)
     if (search) {
         const q = search.toLowerCase()
-        all = all.filter((o) => `${o.number} ${o.shippingName || ''}`.toLowerCase().includes(q))
+        all = all.filter((o) => `${o.number} ${o.shippingName || ''} ${o.trackingNumber || ''}`.toLowerCase().includes(q))
     }
     return { items: all.slice(skip, skip + l), total: all.length, page: p, limit: l, totalPages: Math.max(1, Math.ceil(all.length / l)) }
 }
@@ -1551,7 +1552,7 @@ export async function dbCreateOrder(order) {
     return order
 }
 
-export async function dbUpdateOrderStatus(id, status, { trackingNumber, carrier, note } = {}) {
+export async function dbUpdateOrderStatus(id, status, { trackingNumber, carrier, note, expectedStatus } = {}) {
     const prisma = await prismaOrNull()
     if (prisma) {
         const existing = await prisma.order.findUnique({ where: { id } })
@@ -1562,7 +1563,7 @@ export async function dbUpdateOrderStatus(id, status, { trackingNumber, carrier,
             { status, note: note || null, timestamp: new Date().toISOString() },
         ]
         return prisma.order.update({
-            where: { id },
+            where: { id, ...(expectedStatus ? { status: expectedStatus } : {}) },
             data: {
                 status,
                 statusHistory: nextHistory,
@@ -1570,6 +1571,9 @@ export async function dbUpdateOrderStatus(id, status, { trackingNumber, carrier,
                 ...(carrier !== undefined ? { carrier } : {}),
             },
             include: { items: true, payment: true },
+        }).catch(error => {
+            if (!expectedStatus || error.code !== 'P2025') throw error
+            throw Object.assign(new Error('Order status changed. Refresh the order.'), { statusCode: 409, code: 'ORDER_CHANGED' })
         })
     }
     const order = memOrders.get(id)
@@ -1622,6 +1626,8 @@ export async function dbCreatePayment(payment) {
         })
     }
     memPayments.set(payment.id, payment)
+    const order = memOrders.get(payment.orderId)
+    if (order) order.payment = payment
     return payment
 }
 

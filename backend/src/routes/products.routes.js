@@ -104,7 +104,7 @@ router.get('/', async (request, response, next) => {
 router.get('/:id', async (request, response, next) => {
     try {
         const product = await dbFindProduct(request.params.id)
-        if (!product) {
+        if (!product || (product.status && product.status !== 'ACTIVE')) {
             return response.status(404).json({
                 success: false,
                 error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' },
@@ -120,7 +120,7 @@ router.get('/:id', async (request, response, next) => {
 router.get('/:id/fitment', async (request, response, next) => {
     try {
         const product = await dbFindProduct(request.params.id)
-        if (!product) {
+        if (!product || (product.status && product.status !== 'ACTIVE')) {
             return response.status(404).json({
                 success: false,
                 error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' },
@@ -149,7 +149,7 @@ router.get('/:id/fitment', async (request, response, next) => {
 router.get('/:id/reviews', async (request, response, next) => {
     try {
         const product = await dbFindProduct(request.params.id)
-        if (!product) {
+        if (!product || (product.status && product.status !== 'ACTIVE')) {
             return response.status(404).json({
                 success: false,
                 error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found' },

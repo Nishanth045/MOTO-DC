@@ -1499,3 +1499,20 @@ img {
 .checkout-breakdown > div { display: flex; justify-content: space-between; gap: 1rem; }
 .checkout-breakdown strong { white-space: nowrap; }
 .auth-modal { overflow-wrap: anywhere; }
+
+.checkout-summary { gap: 1rem; }
+.checkout-summary > :first-child { min-width: 0; }
+.checkout-summary > :last-child { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 500px) {
+  .payment-modal .checkout-summary { display: grid !important; gap: .8rem; }
+  .checkout-summary > :last-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .4rem;
+    border-top: 1px solid #cbd5e1;
+    padding-top: .7rem;
+  }
+  .checkout-summary > :first-child strong { font-weight: 600; line-height: 1.45; font-family: inherit !important; }
+}
