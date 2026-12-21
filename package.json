@@ -15,7 +15,8 @@
         "build:split": "vite build",
         "start": "npm --prefix backend start",
         "start:combined": "npm run build && npm --prefix backend start",
-        "test": "npm --prefix backend test",
+        "test": "npm run test:client && npm --prefix backend test",
+        "test:client": "node --test tests/*.test.js",
         "lint": "oxlint",
         "preview": "vite preview"
     },
