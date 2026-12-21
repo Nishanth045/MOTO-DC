@@ -1,4 +1,5 @@
 import { API_ORIGIN } from './apiOrigin.js'
+import { storeFetch } from './storeFetch.js'
 
 function getAccessToken() {
     return localStorage.getItem('moto-dc-access-token')
@@ -15,13 +16,17 @@ export async function refreshAccessToken() {
     if (!refreshToken || refreshToken.length < 20) return null
 
     if (!refreshPromise) {
-        refreshPromise = fetch(`${API_ORIGIN}/api/v1/auth/refresh`, {
+        refreshPromise = storeFetch(`${API_ORIGIN}/api/v1/auth/refresh`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ refreshToken }),
         })
             .then(async (res) => {
-                if (!res.ok) throw new Error('Refresh failed')
+                if (!res.ok) {
+                    const error = new Error('Unable to refresh your session. Please try again shortly.')
+                    error.status = res.status
+                    throw error
+                }
                 const json = await res.json()
                 if (json?.data?.accessToken) {
                     localStorage.setItem('moto-dc-access-token', json.data.accessToken)
@@ -35,7 +40,9 @@ export async function refreshAccessToken() {
                 }
                 return null
             })
-            .catch(() => {
+            .catch((error) => {
+                // Only an explicit authentication rejection invalidates the session.
+                if (error.status !== 401) throw error
                 localStorage.removeItem('moto-dc-access-token')
                 localStorage.removeItem('moto-dc-refresh-token')
                 localStorage.removeItem('moto-dc-account')
@@ -50,13 +57,7 @@ export async function refreshAccessToken() {
 }
 
 async function performFetch(url, options) {
-    try {
-        return await fetch(url, options)
-    } catch {
-        const err = new Error('Unable to reach the Moto DC server. Please check your connection and try again.')
-        err.code = 'NETWORK_ERROR'
-        throw err
-    }
+    return storeFetch(url, options)
 }
 
 export async function apiRequest(path, options = {}, retryOnUnauthorized = true) {

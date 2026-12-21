@@ -160,7 +160,7 @@ export function formatProductRecord(item, selectedBike = null) {
   const rawStock =
     activeVariants.length > 0
       ? activeVariants.reduce((sum, v) => sum + Number(v.stock || 0), 0)
-      : Number(item?.stock ?? (item?.inStock === false ? 0 : 12))
+      : Number(item?.stock ?? 0)
   const categorySlug =
     typeof item?.category === 'object' ? item.category?.slug || '' : item?.category || ''
   const attributes = item?.attributes && typeof item.attributes === 'object' ? item.attributes : {}
