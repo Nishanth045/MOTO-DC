@@ -1,3 +1,4 @@
+import InventoryImport from './InventoryImport.jsx'
 import { useState, useEffect } from 'react'
 import {
   Package,
@@ -125,6 +126,7 @@ export default function AdminProducts({ openNewModal = false }) {
 
   return (
     <AdminLayout title="Product & Inventory Management">
+      <InventoryImport categories={categories} reload={loadProducts} />
       {toastMessage && (
         <div className="admin-toast">
           <CheckCircle size={16} color="#4ade80" />
