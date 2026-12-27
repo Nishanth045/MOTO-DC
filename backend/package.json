@@ -7,7 +7,7 @@
         "dev": "node src/server.js",
         "dev:watch": "node --watch src/server.js",
         "start": "node src/server.js",
-        "prisma:generate": "prisma generate",
+        "prisma:generate": "prisma generate && node mysql/preflight.mjs",
         "prisma:validate": "prisma validate",
         "prisma:deploy": "prisma migrate deploy",
         "prisma:seed": "node prisma/seed.js",
