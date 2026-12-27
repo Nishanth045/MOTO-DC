@@ -6,7 +6,7 @@
  */
 
 import crypto from 'node:crypto'
-import { getPrisma } from '../data/prisma.js'
+import { getPrisma, searchMode } from '../data/prisma.js'
 import {
     products as memProducts,
     orders as memOrders,
@@ -473,7 +473,7 @@ export async function dbGetProducts({
         }
 
         if (productBrand) {
-            where.brand = { contains: String(productBrand).trim(), mode: 'insensitive' }
+            where.brand = { contains: String(productBrand).trim(), ...searchMode }
         }
 
         if (fitmentMode === 'universal') {
@@ -531,7 +531,7 @@ export async function dbGetProducts({
                     ? {
                         OR: [
                             { variant: '' },
-                            { variant: { equals: String(variant), mode: 'insensitive' } },
+                            { variant: { equals: String(variant), ...searchMode } },
                         ],
                     }
                     : {}),
@@ -721,9 +721,9 @@ async function resolveCategoryId(prisma, categoryInput, categoryIdInput) {
     const cat = await prisma.category.findFirst({
         where: {
             OR: [
-                { slug: { equals: String(categoryInput), mode: 'insensitive' } },
+                { slug: { equals: String(categoryInput), ...searchMode } },
                 { id: String(categoryInput) },
-                { name: { equals: String(categoryInput), mode: 'insensitive' } },
+                { name: { equals: String(categoryInput), ...searchMode } },
             ],
         },
     })
@@ -1080,16 +1080,16 @@ export async function dbUpsertFitment({ productId, bikeModelId, brandName, model
                 where: {
                     OR: [
                         { id: modelName },
-                        { slug: { equals: modelName, mode: 'insensitive' } },
-                        { name: { equals: modelName, mode: 'insensitive' } },
+                        { slug: { equals: modelName, ...searchMode } },
+                        { name: { equals: modelName, ...searchMode } },
                     ],
                     ...(brandName
                         ? {
                             brand: {
                                 OR: [
                                     { id: brandName },
-                                    { slug: { equals: brandName, mode: 'insensitive' } },
-                                    { name: { equals: brandName, mode: 'insensitive' } },
+                                    { slug: { equals: brandName, ...searchMode } },
+                                    { name: { equals: brandName, ...searchMode } },
                                 ],
                             },
                         }
@@ -1441,10 +1441,10 @@ export async function dbGetOrders({ page, limit, status, search } = {}) {
         if (status && status !== 'ALL') where.status = status
         if (search) {
             where.OR = [
-                { number: { contains: search, mode: 'insensitive' } },
-                { shippingName: { contains: search, mode: 'insensitive' } },
-                { trackingNumber: { contains: search, mode: 'insensitive' } },
-                { user: { email: { contains: search, mode: 'insensitive' } } },
+                { number: { contains: search, ...searchMode } },
+                { shippingName: { contains: search, ...searchMode } },
+                { trackingNumber: { contains: search, ...searchMode } },
+                { user: { email: { contains: search, ...searchMode } } },
             ]
         }
         const [items, total] = await Promise.all([
@@ -1689,9 +1689,9 @@ export async function dbGetCustomers(excludeEmail, { page, limit, search } = {})
             ...(search
                 ? {
                     OR: [
-                        { name: { contains: search, mode: 'insensitive' } },
-                        { email: { contains: search, mode: 'insensitive' } },
-                        { phone: { contains: search, mode: 'insensitive' } },
+                        { name: { contains: search, ...searchMode } },
+                        { email: { contains: search, ...searchMode } },
+                        { phone: { contains: search, ...searchMode } },
                     ],
                 }
                 : {}),

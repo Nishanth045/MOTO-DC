@@ -1,4 +1,4 @@
-import { getPrisma } from '../data/prisma.js'
+import { getPrisma, searchMode } from '../data/prisma.js'
 import { products as memProducts } from '../data/store.js'
 import { bikeCompanies } from '../../../src/data/bikeData.js'
 
@@ -50,9 +50,9 @@ export async function getBikeModels(brandQuery) {
     const dbBrand = await prisma.bikeBrand.findFirst({
       where: {
         OR: [
-          { slug: { equals: raw, mode: 'insensitive' } },
+          { slug: { equals: raw, ...searchMode } },
           { id: raw },
-          { name: { equals: raw, mode: 'insensitive' } },
+          { name: { equals: raw, ...searchMode } },
         ],
       },
       include: {
