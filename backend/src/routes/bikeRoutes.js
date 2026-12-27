@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { getPrisma } from '../data/prisma.js'
+import { getPrisma, searchMode } from '../data/prisma.js'
 import { dbGetProducts } from '../services/db.service.js'
 import { checkCompatibility } from '../services/fitmentService.js'
 import { bikeCompanies } from '../../../src/data/bikeData.js'
@@ -84,7 +84,7 @@ router.get('/brands/:brandId', async (request, response, next) => {
           OR: [
             { slug: key },
             { id: key },
-            { name: { equals: key.replace(/-/g, ' '), mode: 'insensitive' } },
+            { name: { equals: key.replace(/-/g, ' '), ...searchMode } },
           ],
         },
         include: { models: { orderBy: { name: 'asc' } }, _count: { select: { models: true } } },
@@ -113,7 +113,7 @@ router.get('/brands/:brandId/models', async (request, response, next) => {
     const prisma = await getPrisma()
     if (prisma) {
       const brand = await prisma.bikeBrand.findFirst({
-        where: { OR: [{ slug: key }, { id: key }, { name: { equals: key, mode: 'insensitive' } }] },
+        where: { OR: [{ slug: key }, { id: key }, { name: { equals: key, ...searchMode } }] },
         include: { models: { orderBy: { name: 'asc' } } },
       })
       if (!brand) {
@@ -140,10 +140,10 @@ router.get('/models', async (request, response, next) => {
     if (prisma) {
       const where = {}
       if (brandKey) {
-        where.brand = { OR: [{ slug: brandKey }, { id: brandKey }, { name: { equals: brandKey, mode: 'insensitive' } }] }
+        where.brand = { OR: [{ slug: brandKey }, { id: brandKey }, { name: { equals: brandKey, ...searchMode } }] }
       }
       if (search) {
-        where.name = { contains: search, mode: 'insensitive' }
+        where.name = { contains: search, ...searchMode }
       }
       const models = await prisma.bikeModel.findMany({
         where,
