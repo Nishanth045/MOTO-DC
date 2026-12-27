@@ -26,7 +26,7 @@ import addressesRoutes from './routes/addresses.routes.js'
 import reviewsRoutes from './routes/reviews.routes.js'
 import { errorHandler, notFound } from './middleware/error.js'
 import { requireCustomer } from './middleware/auth.js'
-import { getPrisma } from './data/prisma.js'
+import { getPrisma, mysqlActive } from './data/prisma.js'
 
 export const app = express()
 
@@ -86,6 +86,13 @@ const defaultJsonParser = express.json({
     verify: (request, _response, buf) => {
         request.rawBody = buf
     },
+})
+app.use((request, response, next) => {
+    if (process.env.MOTODC_PAUSE === 'yes' && request.path !== '/health' &&
+        !['GET','HEAD','OPTIONS'].includes(request.method)) {
+        return response.set('Retry-After','120').status(503).json({success:false,message:'Database maintenance. Please try again shortly.'})
+    }
+    next()
 })
 app.use((request, response, next) => {
     if (request.path === '/api/v1/admin/upload' || request.path === '/api/admin/upload') {
@@ -200,7 +207,7 @@ app.get('/health', async (_request, response) => {
             environment: env.NODE_ENV,
             checkout: 'cod-review',
             uptime: Math.floor(process.uptime()),
-            db: { status: dbStatus, latencyMs: dbLatencyMs },
+            db: { status: dbStatus, latencyMs: dbLatencyMs, engine: dbStatus==='connected' ? (mysqlActive?'mysql':'postgresql') : null, maintenance: process.env.MOTODC_PAUSE === 'yes' },
             timestamp: new Date().toISOString(),
         },
     })
