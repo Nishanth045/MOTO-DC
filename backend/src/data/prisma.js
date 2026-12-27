@@ -10,6 +10,12 @@
 
 import { env } from '../config/environment.js'
 
+export const mysqlActive = process.env.MOTODC_ENGINE === 'mysql'
+export const searchMode = mysqlActive ? {} : {mode:'insensitive'}
+const databaseUrl = mysqlActive ? process.env.MOTODC_MYSQL_URL : env.DATABASE_URL
+if (mysqlActive && (!databaseUrl?.startsWith('mysql://') || new URL(databaseUrl).searchParams.get('sslaccept') !== 'strict' || !env.USE_DATABASE)) {
+    throw new Error('Missing strict MySQL configuration')
+}
 let _prisma = null
 let _connectPromise = null
 
@@ -33,7 +39,7 @@ function normalizeDatabaseUrl(rawUrl) {
 export async function getPrisma() {
     // Never connect during test runs — tests use the in-memory store.
     if (
-        !env.DATABASE_URL ||
+        !databaseUrl ||
         !env.USE_DATABASE ||
         env.NODE_ENV === 'test' ||
         process.argv.includes('--test') ||
@@ -46,12 +52,14 @@ export async function getPrisma() {
 
     if (!_connectPromise) {
         _connectPromise = (async () => {
-            const { PrismaClient } = await import('@prisma/client')
+            const { PrismaClient } = mysqlActive
+                ? (await import('../../node_modules/.motodc-mysql/index.js')).default
+                : await import('@prisma/client')
             const client = new PrismaClient({
                 log: env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error'],
                 datasources: {
                     db: {
-                        url: normalizeDatabaseUrl(env.DATABASE_URL),
+                        url: normalizeDatabaseUrl(databaseUrl),
                     },
                 },
             })
