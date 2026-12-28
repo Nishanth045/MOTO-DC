@@ -1,3 +1,4 @@
+import { beforeRequest } from '../lib/readiness.js'
 import axios from 'axios'
 import { API_ORIGIN } from '../lib/apiOrigin.js'
 
@@ -13,7 +14,8 @@ export const apiClient = axios.create({
 
 // Attach verified JWT bearer token (never inject spoofed demo headers)
 apiClient.interceptors.request.use(
-  (config) => {
+  async (config) => {
+    await beforeRequest(config.signal)
     const token = localStorage.getItem('moto-dc-access-token')
     if (token) {
       config.headers.Authorization = `Bearer ${token}`
