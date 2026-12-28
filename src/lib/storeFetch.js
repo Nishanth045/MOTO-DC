@@ -1,3 +1,5 @@
+import { beforeRequest } from './readiness.js'
+
 const TEMPORARY_STATUSES = new Set([502, 503, 504])
 
 function pause(ms, signal) {
@@ -18,6 +20,7 @@ function pause(ms, signal) {
 // Read requests can recover from a sleeping server. Never replay a write:
 // an interrupted checkout or OTP request might already have reached the server.
 export async function storeFetch(url, options = {}) {
+    if (typeof document !== "undefined") await beforeRequest(options.signal)
     const canRetry = ['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())
     const attempts = canRetry ? 3 : 1
     for (let attempt = 0; attempt < attempts; attempt += 1) {
