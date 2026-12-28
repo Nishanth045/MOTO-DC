@@ -16,3 +16,13 @@ test('a session-store outage is not reported as an invalid refresh token', async
     assert.equal(response.status, 500)
     assert.notEqual((await response.json()).error.code, 'INVALID_REFRESH_TOKEN')
 })
+
+test('startup returns an uncached readiness result without exposing database details', async (t) => {
+    const server = app.listen(0, '127.0.0.1')
+    await new Promise(resolve => server.once('listening', resolve))
+    t.after(() => server.close())
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/v1/ready')
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(await response.json(), { ready: true })
+})
