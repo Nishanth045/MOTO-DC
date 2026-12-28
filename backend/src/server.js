@@ -9,6 +9,13 @@ import { app } from './app.js'
 import { env } from './config/environment.js'
 import { purgeExpiredTokens } from './services/auth.service.js'
 
+import { getPrisma } from './data/prisma.js'
+
+// Connect in parallel with server startup. Requests reuse the in-flight promise.
+if (env.USE_DATABASE) {
+    getPrisma().catch(() => console.warn('[startup] Database unavailable, will retry on demand'))
+}
+
 const server = app.listen(env.PORT, '0.0.0.0', () => {
     console.log(JSON.stringify({
         level: 'info',

@@ -182,6 +182,18 @@ if (!isTestEnvironment) {
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 
+// Avoid a SELECT round trip on every page load. The full probe remains at /health.
+app.get('/api/v1/ready', async (_request, response) => {
+    response.set('Cache-Control', 'no-store')
+    try {
+        const db = await getPrisma()
+        const ready = !env.USE_DATABASE || Boolean(db)
+        response.status(ready ? 200 : 503).json({ ready })
+    } catch {
+        response.status(503).json({ ready: false })
+    }
+})
+
 app.get('/health', async (_request, response) => {
     const startMs = Date.now()
     let dbStatus = 'not_configured'
