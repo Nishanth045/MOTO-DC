@@ -3,7 +3,8 @@ import { API_ORIGIN } from './apiOrigin.js'
 // One bounded readiness check per page load or return after a long idle.
 // Only this read is repeated. Never use a checkout or login to wake the server.
 let pending
-let lastUse = 0
+// A cached connection may go idle even while customers browse other pages.
+let lastReadyAt = 0
 async function wake() {
     const deadline = Date.now() + 75000
     const notice = setTimeout(() => {
@@ -12,10 +13,12 @@ async function wake() {
     }, 3000)
     try {
         while (Date.now() < deadline) {
+            const controller = new AbortController()
+            const timer = setTimeout(() => controller.abort(), Math.max(1, Math.min(15000, deadline - Date.now())))
             try {
                 const response = await fetch(API_ORIGIN + '/api/v1/ready', {
                     cache: 'no-store',
-                    signal: AbortSignal.timeout(Math.max(1, Math.min(15000, deadline - Date.now()))),
+                    signal: controller.signal,
                 })
                 // Older API versions can still serve requests during rollout.
                 if (response.status === 404) return true
@@ -23,7 +26,9 @@ async function wake() {
                     && (await response.json()).ready === true) return true
                 await response.body?.cancel()
             } catch { /* Render may close the connection while starting. */ }
-            await new Promise(resolve => setTimeout(resolve, 2500))
+            finally { clearTimeout(timer) }
+            const remaining = deadline - Date.now()
+            if (remaining > 0) await new Promise(resolve => setTimeout(resolve, Math.min(2500, remaining)))
         }
         return false
     } finally {
@@ -36,12 +41,11 @@ async function wake() {
 export function ensureReady() {
     if (typeof document === 'undefined') return Promise.resolve(true)
     if (pending) return pending
-    if (lastUse && Date.now() - lastUse < 14 * 60000) {
-        lastUse = Date.now()
+    if (lastReadyAt && Date.now() - lastReadyAt < 4 * 60000) {
         return Promise.resolve(true)
     }
     pending = wake().then(ok => {
-        lastUse = ok ? Date.now() : 0
+        lastReadyAt = ok ? Date.now() : 0
         return ok
     }).finally(() => { pending = null })
     return pending
