@@ -40,3 +40,30 @@ test('one startup sequence protects concurrent requests and does not replay chec
     assert.equal(probes, 3)
     assert.deepEqual(sent, [['/orders','POST'],['/products','GET']])
 })
+
+test('a stalled probe recovers on browsers without AbortSignal.timeout and idle sessions recheck', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 })
+    globalThis.document = { getElementById: () => null }
+    t.after(() => { delete globalThis.document })
+    t.mock.method(AbortSignal, 'timeout', () => { throw new Error('unsupported') })
+    const { ensureReady } = await import('../src/lib/readiness.js?idle')
+    let calls = 0
+    t.mock.method(globalThis, 'fetch', async (_, { signal }) => {
+        if (++calls === 1) return new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+        return Response.json({ ready: true })
+    })
+    const started = ensureReady()
+    t.mock.timers.tick(15000)
+    await setImmediate()
+    t.mock.timers.tick(2500)
+    assert.equal(await started, true)
+    assert.equal(calls, 2)
+    t.mock.timers.tick(120000)
+    assert.equal(await ensureReady(), true)
+    assert.equal(calls, 2)
+    t.mock.timers.tick(190000)
+    await Promise.all([ensureReady(), ensureReady()])
+    assert.equal(calls, 3)
+})
