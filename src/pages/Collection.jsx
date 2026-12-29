@@ -906,16 +906,22 @@ export default function Collection({ onAddToCart, onBuyNow, onAddToWishlist, onS
           ) : hasLoaded && products.length === 0 ? (
             <div className="collection-empty">
               <div className="collection-empty-icon">🔍</div>
-              <h3>No {catInfo.name} found</h3>
+              <h3>{activeFilters.length ? 'No matching products' : activeCategorySlug === 'all' ? 'Our online catalog is coming soon' : 'No products in this category yet'}</h3>
               <p>
                 {activeFilters.length > 0
                   ? 'No items matched your selected filters or search query. Clear filters or try another category.'
-                  : `No inventory is currently published under ${catInfo.name}. Check back soon or browse all categories.`}
+                  : activeCategorySlug === 'all'
+                    ? 'Looking for a part? Send the workshop your motorcycle model and the part you need.'
+                    : 'Check back soon or browse other categories.'}
               </p>
               {activeFilters.length > 0 ? (
                 <button type="button" className="button button-primary" onClick={clearAllFilters}>
                   Clear All Filters
                 </button>
+              ) : activeCategorySlug === 'all' ? (
+                <a href="https://wa.me/918667330747" target="_blank" rel="noreferrer" className="button button-primary">
+                  Ask the workshop on WhatsApp
+                </a>
               ) : (
                 <Link to="/collections/all" className="button button-primary">
                   Browse All Categories

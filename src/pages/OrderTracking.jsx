@@ -2,7 +2,7 @@
  * OrderTracking.jsx — Customer Order Tracking, History & Tax Invoice Portal
  * Route: /orders or /orders/track?order=MDC...
  */
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import {
   Search,
@@ -66,7 +66,7 @@ function buildOrderTimeline(order) {
 
 export default function OrderTracking() {
   const { orderNumber: routeOrderNumber } = useParams()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const initialOrderQuery = routeOrderNumber || searchParams.get('order') || ''
 
@@ -83,23 +83,27 @@ export default function OrderTracking() {
 
   const [hasToken, setHasToken] = useState(() => Boolean(localStorage.getItem('moto-dc-access-token')))
 
+  const lookupSequence = useRef(0)
+  const historySequence = useRef(0)
   const handleLookup = useCallback(async (orderRef) => {
     const query = String(orderRef || '').trim()
-    if (!query) return
+    if (!query || !localStorage.getItem('moto-dc-access-token')) return
 
+    const sequence = ++lookupSequence.current
     setLoading(true)
     setError('')
     try {
       const res = await trackOrder(query)
+      if (sequence !== lookupSequence.current) return
       const order = res?.id ? res : res?.data
       if (order) {
         setCurrentOrder(order)
         setActiveTab('track')
-        setSearchParams({ order: order.number || order.id })
       } else {
         setError(`No dispatch record found for "${query}".`)
       }
     } catch (err) {
+      if (sequence !== lookupSequence.current) return
       setCurrentOrder(null)
       setError(
         err?.status === 401
@@ -107,9 +111,9 @@ export default function OrderTracking() {
           : err?.message || `No order found for "${query}".`
       )
     } finally {
-      setLoading(false)
+      if (sequence === lookupSequence.current) setLoading(false)
     }
-  }, [setSearchParams])
+  }, [])
 
   const loadMyOrders = useCallback(async () => {
     if (!localStorage.getItem('moto-dc-access-token')) {
@@ -117,47 +121,61 @@ export default function OrderTracking() {
       setHistoryError('')
       return
     }
+    const sequence = ++historySequence.current
     setHistoryLoading(true)
     setHistoryError('')
     try {
       const res = await getMyOrders()
+      if (sequence !== historySequence.current) return
       if (Array.isArray(res?.items)) setMyOrdersList(res.items)
       else if (Array.isArray(res?.data?.items)) setMyOrdersList(res.data.items)
       else if (Array.isArray(res?.data)) setMyOrdersList(res.data)
       else if (Array.isArray(res)) setMyOrdersList(res)
       else setMyOrdersList([])
     } catch (err) {
-      setHistoryError(err?.message || 'Could not load your order history')
+      if (sequence === historySequence.current) setHistoryError(err?.message || 'Could not load your order history')
     } finally {
-      setHistoryLoading(false)
+      if (sequence === historySequence.current) setHistoryLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    loadMyOrders()
-    if (initialOrderQuery) {
-      handleLookup(initialOrderQuery)
+    if (hasToken) loadMyOrders()
+  }, [hasToken, loadMyOrders])
+
+  useEffect(() => {
+    if (!hasToken) return
+    setSearchInput(initialOrderQuery)
+    setCurrentOrder(null)
+    setInvoiceModalOpen(false)
+    setError('')
+    if (!initialOrderQuery.trim()) {
+      setLoading(false)
+      setActiveTab('my-orders')
+      return
     }
-  }, [initialOrderQuery, handleLookup, loadMyOrders])
+    setActiveTab('track')
+    handleLookup(initialOrderQuery)
+  }, [hasToken, initialOrderQuery, handleLookup])
 
   useEffect(() => {
     const syncAuth = () => {
       const authed = Boolean(localStorage.getItem('moto-dc-access-token'))
       setHasToken(authed)
       if (!authed) {
+        lookupSequence.current++
+        historySequence.current++
+        setLoading(false)
+        setHistoryLoading(false)
         setMyOrdersList([])
         setCurrentOrder(null)
+        setInvoiceModalOpen(false)
         setSearchInput('')
         setActiveTab('my-orders')
         setError('')
         setHistoryError('')
         if (searchParams.get('order') || routeOrderNumber) {
           navigate('/orders', { replace: true })
-        }
-      } else {
-        loadMyOrders()
-        if (initialOrderQuery) {
-          handleLookup(initialOrderQuery)
         }
       }
     }
@@ -174,17 +192,26 @@ export default function OrderTracking() {
       window.removeEventListener('motodc:auth-changed', syncAuth)
       window.removeEventListener('motodc:order-updated', syncOrderUpdated)
     }
-  }, [initialOrderQuery, handleLookup, loadMyOrders, navigate, searchParams, routeOrderNumber])
+  }, [loadMyOrders, navigate, searchParams, routeOrderNumber])
+
+  function showOrder(ref) {
+    const query = String(ref || '').trim()
+    if (!query) return
+    setActiveTab('track')
+    if (query === initialOrderQuery) return handleLookup(query)
+    setCurrentOrder(null)
+    navigate('/orders?order=' + encodeURIComponent(query), { replace: true })
+  }
 
   function handleFormSubmit(e) {
     e.preventDefault()
-    handleLookup(searchInput)
+    showOrder(searchInput)
   }
 
   function handleSelectFromHistory(order) {
     const ref = order.number || order.id
     setSearchInput(ref)
-    handleLookup(ref)
+    showOrder(ref)
   }
 
   async function handleCancelPendingOrder() {
@@ -250,13 +277,13 @@ export default function OrderTracking() {
         <div className="tracking-badge">
           <ShieldCheck size={14} /> Moto DC Order Logistics
         </div>
-        <h1 className="tracking-title">Track Hardware & Garage Orders</h1>
+        <h1 className="tracking-title">Track Your Orders</h1>
         <p className="tracking-subtitle">
           Saved order tracking, dispatch details, and official itemized invoices.
         </p>
       </div>
 
-      <div className="tracking-tabs">
+      {hasToken && <div className="tracking-tabs">
         <button
           type="button"
           className={`tracking-tab-btn ${activeTab === 'track' ? 'active' : ''}`}
@@ -269,14 +296,14 @@ export default function OrderTracking() {
           className={`tracking-tab-btn ${activeTab === 'my-orders' ? 'active' : ''}`}
           onClick={() => {
             setActiveTab('my-orders')
-            loadMyOrders()
+            if (hasToken) loadMyOrders()
           }}
         >
           <Package size={15} /> My Orders ({myOrdersList.length})
         </button>
-      </div>
+      </div>}
 
-      {activeTab === 'track' && (
+      {hasToken && activeTab === 'track' && (
         <div className="tracking-search-card">
           <form className="tracking-search-form" onSubmit={handleFormSubmit}>
             <div className="tracking-input-wrapper">
@@ -284,6 +311,8 @@ export default function OrderTracking() {
               <input
                 type="text"
                 className="tracking-search-input"
+                required
+                aria-label="Order number"
                 placeholder="Enter your Order # (e.g. MDC8A92F104)"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -311,7 +340,7 @@ export default function OrderTracking() {
         </div>
       )}
 
-      {activeTab === 'track' && currentOrder && (
+      {hasToken && activeTab === 'track' && currentOrder && (
         <div className="order-detail-card">
           <div className="order-detail-header">
             <div>
@@ -520,14 +549,14 @@ export default function OrderTracking() {
         </div>
       )}
 
-      {activeTab === 'my-orders' && (
+      {(!hasToken || activeTab === 'my-orders') && (
         <div>
           {!hasToken ? (
             <div style={{ textAlign: 'center', padding: '3.5rem 1.5rem', background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px' }}>
               <ShieldCheck size={44} style={{ color: '#142D4E', margin: '0 auto 1rem', display: 'block' }} />
               <h3 style={{ fontSize: '1.2rem', margin: '0 0 0.5rem', color: '#0f172a' }}>Sign In to View Your Orders</h3>
               <p style={{ color: '#64748b', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-                Orders and invoices are private to your account. Sign in from the storefront header to view your orders.
+                Sign in with the account you used at checkout to track an order or view its invoice.
               </p>
               <button type="button" className="tracking-search-btn" style={{ margin: '0 auto' }} onClick={() => window.dispatchEvent(new CustomEvent('motodc:open-auth', { detail: 'login' }))}>
                 Sign In to View Orders
@@ -602,7 +631,7 @@ export default function OrderTracking() {
         </div>
       )}
 
-      {invoiceModalOpen && currentOrder && (
+      {hasToken && invoiceModalOpen && currentOrder && (
         <div className="invoice-print-modal-backdrop" onClick={() => setInvoiceModalOpen(false)}>
           <div className="invoice-print-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '1rem' }}>
