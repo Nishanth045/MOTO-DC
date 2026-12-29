@@ -1811,13 +1811,16 @@ function App() {
                     <button
                       type="button"
                       className="section-link-btn"
-                      onClick={() => navigate('/collections/engine-parts')}
+                      onClick={() => navigate('/collections/all')}
                     >
                       <Sparkles size={15} />
                       Explore All Parts <ArrowRight size={14} />
                     </button>
                   </div>
 
+                  {!catalogLoading && !catalogError && newArrivals.length === 0 && (
+                    <p className="catalog-status">New arrivals will appear here when the workshop adds stock.</p>
+                  )}
                   <div className="bike-grid">
                     {newArrivals.map((product) => (
                       <ProductCard
